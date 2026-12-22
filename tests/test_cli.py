@@ -196,7 +196,7 @@ def test_scan_and_subtitles_say_what_to_set_up(home, capsys, monkeypatch):
             return ["Movies", "Shows"]
     monkeypatch.setattr(cli, "server_from_config", lambda cfg, unprotect: Server())
     assert run(capsys, "scan")[1].strip() == "Jellyfin is scanning Movies, Shows."
-    monkeypatch.setattr(cli, "OPENSUBTITLES_APP_KEY", "")
+    monkeypatch.setattr(core, "OPENSUBTITLES_APP_KEY", "")
     make_files(home / "dl", "Heat.1995.mkv")
     code, out = run(capsys, "subtitles", home / "dl")
     assert code == 1 and "opensubtitles_api_key" in out

@@ -1,13 +1,17 @@
-"""OpenSubtitles.com: find and download subtitles for a video.
+"""OpenSubtitles.com: find and download subtitles for a video, and tell which
+movie or episode a file is when its name says nothing.
 
 Subtitles made for the exact release are found by the file's OpenSubtitles
-hash; others by title (and season/episode). The app needs an API key (built
+hash (its fingerprint); others by title (and season/episode). The app needs an API key (built
 into releases, or the user's own in Settings). Signing in with a free
 OpenSubtitles account raises the daily download limit.
 """
 import os
 import struct
-from dataclasses import dataclass
+import threading
+import time
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -84,7 +88,29 @@ class SubtitleResult:
     downloads: int = 0
 
 
+@dataclass
+class KnownFile:
+    """The movie or episode that subtitles for one exact file were made for."""
+    is_episode: bool
+    title: str                     # the movie or the show
+    year: Optional[int] = None     # the movie's (for an episode only its own year is known)
+    season: Optional[int] = None
+    episode: Optional[int] = None
+    ids: Dict[str, object] = field(default_factory=dict)     # the movie's or show's {"imdb": "tt...", "tmdb": ...}
+    uploads: int = 1               # subtitles that say so,
+    of: int = 1                    # ... of all the ones made for this file
+
+
+def _number(value) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class OpenSubtitlesClient:
+    PAUSE = 0.25                   # seconds between two fingerprint lookups
+
     def __init__(self, api_key, username="", password="", app_version="1.0", session=None,
                  base_url=API_URL, timeout=20.0):
         self.api_key = (api_key or "").strip()
@@ -95,6 +121,8 @@ class OpenSubtitlesClient:
         self.timeout = timeout
         self.token = None
         self.remaining = None          # downloads left today, once known
+        self._known = {}               # fingerprints already looked up
+        self._lock, self._last = threading.Lock(), 0.0
 
     def _headers(self):
         h = {"Api-Key": self.api_key, "User-Agent": self.user_agent, "Accept": "application/json"}
@@ -182,6 +210,55 @@ class OpenSubtitlesClient:
                 machine=bool(a.get("machine_translated") or a.get("ai_translated")),
                 downloads=int(a.get("download_count") or 0)))
         return out
+
+    def identify(self, path) -> Optional[KnownFile]:
+        """Which movie or episode this exact file is, from the subtitles made
+        for it. Only its fingerprint is sent, not its name. None when nobody
+        uploaded one, or when they don't agree. People do upload subtitles for
+        the wrong video, so the answer is a clue, not a fact."""
+        moviehash = opensubtitles_hash(path)
+        if not moviehash or int(moviehash, 16) == os.path.getsize(path):
+            return None                            # too small, or (still) nothing but zeros
+        with self._lock:
+            if moviehash not in self._known:
+                time.sleep(max(0.0, self._last + self.PAUSE - time.monotonic()))
+                try:
+                    data = self._call("GET", "/subtitles", params=[("moviehash", moviehash)])
+                finally:
+                    self._last = time.monotonic()
+                self._known[moviehash] = self._agreed(data.get("data") or [])
+            return self._known[moviehash]
+
+    @staticmethod
+    def _agreed(items) -> Optional[KnownFile]:
+        """What more than half of the subtitles made for the file say it is."""
+        said, votes = {}, Counter()
+        for item in items:
+            a = item.get("attributes") or {}
+            d = a.get("feature_details") or {}
+            kind = str(d.get("feature_type") or "").lower()
+            if not a.get("moviehash_match") or kind not in ("movie", "episode"):
+                continue
+            is_episode = kind == "episode"
+            of = "parent_" if is_episode else ""   # an episode's own ids are not its show's
+            imdb, tmdb = _number(d.get(of + "imdb_id")), _number(d.get(of + "tmdb_id"))
+            title = str(d.get(of + "title") or "").strip()
+            season, episode = (_number(d.get("season_number")), _number(d.get("episode_number"))) \
+                if is_episode else (None, None)
+            if not title or (is_episode and (season is None or not episode)):
+                continue
+            ids = {k: v for k, v in (("imdb", f"tt{imdb:07d}" if imdb else None), ("tmdb", tmdb)) if v}
+            key = (is_episode, ids.get("imdb") or title.lower(), season, episode)
+            votes[key] += 1
+            said.setdefault(key, KnownFile(is_episode, title, None if is_episode else _number(d.get("year")),
+                                           season, episode, ids))
+        if not votes:
+            return None
+        key, n = votes.most_common(1)[0]
+        if n * 2 <= votes.total():
+            return None
+        said[key].uploads, said[key].of = n, votes.total()
+        return said[key]
 
     @staticmethod
     def best_per_language(results: Iterable[SubtitleResult], languages,

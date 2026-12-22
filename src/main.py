@@ -966,7 +966,7 @@ class SettingsDialog(QDialog):
         grp = QGroupBox("Metadata Sources")
         gl = QFormLayout(grp)
 
-        self.use_tvmaze = QCheckBox("Use TVMaze for TV show metadata & posters")
+        self.use_tvmaze = QCheckBox("Use TVMaze for TV show metadata and posters")
         self.use_tvmaze.setChecked(self.cfg.get("use_tvmaze", True))
         gl.addRow(self.use_tvmaze)
 
@@ -981,6 +981,14 @@ class SettingsDialog(QDialog):
         note = QLabel("TVMaze (TV), AniDB (anime) and Cinemeta (movies and TV) are free — no key needed.")
         note.setStyleSheet("color:#888;font-size:11px")
         gl.addRow("", note)
+
+        self.use_fingerprint = QCheckBox("Find files whose name says nothing by their fingerprint")
+        self.use_fingerprint.setChecked(self.cfg.get("use_fingerprint", True))
+        gl.addRow(self.use_fingerprint)
+        gl.addRow("", _note_label("When a name finds nothing, OpenSubtitles is asked which movie or episode "
+                                  "subtitles were made for this exact file. It gets a number made from the file, "
+                                  "not its name. These matches always say Check."
+                                  + ("" if OPENSUBTITLES_APP_KEY else " Needs an API key (Subtitles tab).")))
 
         L.addWidget(grp)
 
@@ -1126,6 +1134,7 @@ class SettingsDialog(QDialog):
             "use_tvmaze": self.use_tvmaze.isChecked(),
             "use_anidb": self.use_anidb.isChecked(),
             "use_cinemeta": self.use_cinemeta.isChecked(),
+            "use_fingerprint": self.use_fingerprint.isChecked(),
             "tmdb_api_key": self.tmdb_key.text().strip(),
             "tvdb_api_key": self.tvdb_key.text().strip(),
             "tvdb_pin": protect(self.tvdb_pin.text().strip()),
@@ -2647,6 +2656,7 @@ class MainWindow(QMainWindow):
         key = (self.cfg.get("tmdb_api_key") or "").strip()
         self.tmdb   = TMDBClient(key) if key else None
         self.cinemeta = CinemetaClient() if self.cfg.get("use_cinemeta", True) else None
+        self.fingerprints = fingerprints_from_config(self.cfg)
 
     def _build_menu(self):
         mb = self.menuBar()
@@ -3684,7 +3694,7 @@ class MainWindow(QMainWindow):
 
     def _engine(self):
         return MatchEngine(cfg=self.cfg, tvmaze=self.tvmaze, anidb=self.anidb,
-                           tmdb=self.tmdb, cinemeta=self.cinemeta)
+                           tmdb=self.tmdb, cinemeta=self.cinemeta, fingerprints=self.fingerprints)
 
     def _start_scan(self, files, engine, media_type, dst, selected_overrides=None,
                     episode_overrides=None, replace=None):
@@ -4328,9 +4338,7 @@ class MainWindow(QMainWindow):
 
     # ── After renaming: subtitles and the media server ───────────────
     def _subtitle_client(self):
-        key = (self.cfg.get("opensubtitles_api_key") or "").strip() or OPENSUBTITLES_APP_KEY
-        return OpenSubtitlesClient(key, self.cfg.get("opensubtitles_username", ""),
-                                   unprotect(self.cfg.get("opensubtitles_password", "")), APP_VERSION)
+        return opensubtitles_from_config(self.cfg)
 
     def _media_server(self):
         """The Plex, Jellyfin, Emby or Kodi client the settings choose."""

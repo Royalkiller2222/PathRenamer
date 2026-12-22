@@ -11,7 +11,7 @@ from typing import Optional, List, Dict, Tuple, Any
 
 from version import APP_VERSION
 from matching import (Clues, FileClue, Matcher, Part, Scored, LOOSE, Title, best_episode_title, country_name,
-                      episode_title_text, key as title_key, split_country)
+                      episode_title_text, key as title_key, same_title, split_country)
 
 # ── Logging / crash handler ───────────────────────────────────────────────────
 # PATHRENAMER_CONFIG_DIR picks another settings folder (Docker: /config)
@@ -81,7 +81,7 @@ import threading
 import uuid
 import requests
 import re
-from parser import analyse_path
+from parser import MediaGuess, analyse_path
 from history import RenameHistory, describe as describe_batch
 from mediainfo import read_media_info
 from automation import after_rename as run_after_rename, fetch_subtitles
@@ -133,6 +133,7 @@ DEFAULTS = {
     "use_tvmaze": True,            # data sources (Settings → Data Sources)
     "use_anidb": True,
     "use_cinemeta": True,
+    "use_fingerprint": True,       # a name that finds nothing: ask OpenSubtitles which movie or episode the file is
     "theme": "dark",
     "show_media_info": True,
     "cleanup_empty_folders": True,
@@ -1188,6 +1189,19 @@ def tvdb_from_config(cfg):
     return TVDBClient(key, unprotect(cfg.get("tvdb_pin") or "")) if key else None
 
 
+def opensubtitles_from_config(cfg):
+    """The OpenSubtitles client, with the user's own key or the release's built-in one."""
+    key = (cfg.get("opensubtitles_api_key") or "").strip() or OPENSUBTITLES_APP_KEY
+    return OpenSubtitlesClient(key, cfg.get("opensubtitles_username", ""),
+                               unprotect(cfg.get("opensubtitles_password", "")), APP_VERSION)
+
+
+def fingerprints_from_config(cfg):
+    """The client that knows files by their fingerprint, or None (turned off, or no key)."""
+    client = opensubtitles_from_config(cfg) if cfg.get("use_fingerprint", True) else None
+    return client if client and client.api_key else None
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  API: ANIDB
 # ═══════════════════════════════════════════════════════════════════
@@ -1497,10 +1511,12 @@ class Choices:
 
 
 SURE = 0.85                  # at least this likely: "Ready"
+FINGERPRINT = 0.8            # a file known only by its fingerprint is always "Check": uploads can be mislabeled
 
 
 class MatchEngine:
-    def __init__(self, cfg, tvmaze=None, anidb=None, tmdb=None, cinemeta=None, tvdb=None, choices=None):
+    def __init__(self, cfg, tvmaze=None, anidb=None, tmdb=None, cinemeta=None, tvdb=None, choices=None,
+                 fingerprints=None):
         self.cfg = cfg; self.tvmaze = tvmaze; self.anidb = anidb
         self.tmdb = tmdb; self.cinemeta = cinemeta
         self.tvdb = tvdb if tvdb is not None else tvdb_from_config(cfg)
@@ -1510,6 +1526,8 @@ class MatchEngine:
         self.sources = [c for c in (tvmaze, tmdb, cinemeta, self.tvdb, anidb) if c is not None]
         self.matcher = Matcher(self.sources)
         self._guesses, self._groups, self._results, self._info = {}, {}, {}, {}
+        self.fingerprints = fingerprints             # an OpenSubtitlesClient, or None
+        self._known_files, self._known_titles = {}, {}
 
     # ── files of the same show together ──
     def guess(self, path, media_type):
@@ -1566,6 +1584,83 @@ class MatchEngine:
                           + ", ".join(f"{t} {w:+.1f}" for w, t in x.why))
         return self._results[key], group.index(path) if path in group else 0
 
+    # ── files whose name says nothing ──
+    def known_file(self, path):
+        """What OpenSubtitles knows this exact file as (opensubs.KnownFile), or None."""
+        key = str(path)
+        if key not in self._known_files:
+            self._known_files[key] = None
+            if self.fingerprints and path.suffix.lower() in VIDEO_EXT and not extra_kind(path)[0]:
+                try:
+                    self._known_files[key] = self.fingerprints.identify(path)
+                except OSError as e:
+                    log.debug(f"{path.name} has no fingerprint: {e!r}")
+                except Exception as e:      # (no network, a bad key) the others would fail too: not again in this preview
+                    log.warning(f"Files can't be looked up by their fingerprint: {e}")
+                    self.fingerprints = None
+        return self._known_files[key]
+
+    def by_fingerprint(self, path, media_type):
+        """(Scored, reason) for the movie or episode this exact file is known
+        as, or None when nobody knows it or its length says otherwise."""
+        known = self.known_file(path)
+        if known is None or known.is_episode == (media_type == "movie"):
+            return None
+        key = (known.is_episode, known.ids.get("imdb") or known.title)
+        if key not in self._known_titles:
+            found = (self._title((src, known.ids.get(k)), media_type) for src, k in (("tmdb", "tmdb"), ("cinemeta", "imdb")))
+            t = next((t for t in found if t), None) or Title("tv" if known.is_episode else "movie", known.title,
+                                                             str(known.year or ""))
+            t.ids = {**known.ids, **t.ids}
+            self._known_titles[key] = t
+        s = Scored(self._known_titles[key], chance=FINGERPRINT * known.uploads / known.of)
+        clue = FileClue(minutes=getattr(self.media_info(path), "minutes", 0) or 0)
+        clues = Clues(media_type, [s.title.name], files=[clue])
+        reason = (f"Found by the file's fingerprint: {known.uploads} subtitle{'s' * (known.uploads > 1)} on "
+                  f"OpenSubtitles {'were' if known.uploads > 1 else 'was'} made for this exact file")
+        if known.is_episode:
+            named = self.guess(path, media_type)
+            clue.season, clue.episodes = known.season, self._with_known(named, known)
+            clue.guess = MediaGuess(s.title.name, season=clue.season, episodes=clue.episodes)
+            s.files = self.matcher.find_files(clues, s.title)
+            if named.episodes and (known.episode not in named.episodes or named.season not in (None, known.season)):
+                s.chance *= 0.6
+                reason += ", though the name has another episode number"
+        self.matcher.runtime(clues, s)
+        if s.score < 0:
+            log.info(f"{path.name}: its fingerprint says {s.title.name}, but its length doesn't fit")
+            return None
+        return (s, reason + (", and its length fits" if s.score > 0 else "")) if s.chance >= LOOSE else None
+
+    @staticmethod
+    def _with_known(named, known):
+        """The file's episodes: subtitles for "S01E01E02" are often listed as episode 1 only."""
+        return named.episodes if known.episode in named.episodes else [known.episode]
+
+    def _nothing_found(self, path, media_type):
+        """Does the name (and its folders) lead nowhere?"""
+        if not self.guess(path, media_type).title:
+            return True
+        best = self.result(path, media_type)[0].best
+        return best is None or best.chance < LOOSE
+
+    def _kinds_by_fingerprint(self, group, kind):
+        """{path: media type} for files whose names lead nowhere."""
+        videos = {}
+        for f in group:
+            known = self.known_file(f)
+            if known:
+                found = self.by_fingerprint(f, "tv") if known.is_episode else None
+                videos[f] = "movie" if not known.is_episode else "anime" if found and self._is_anime(found[0].title) else "tv"
+        # (a subtitle goes with its video)
+        return {f: videos.get(f) or next((k for v, k in videos.items() if f.suffix.lower() in SUB_EXT
+                                          and f.parent == v.parent and f.stem.startswith(v.stem)), kind)
+                for f in group}
+
+    def _is_anime(self, title):
+        """(Without an anime folder, anime goes to the TV shows.)"""
+        return title.anime and not (self.cfg.get("root_tv") and not self.cfg.get("root_anime"))
+
     def _title(self, chosen, media_type, name=""):
         """The Title for a chosen (database, id), or None."""
         src, sid = self._split_selected_id(chosen)
@@ -1592,10 +1687,13 @@ class MatchEngine:
                 real = self._tv_or_movie(group, kind)
                 if real == "tv":
                     best = self.result(group[0], "tv")[0].best
-                    if best and best.title.anime and best.chance >= 0.5 and not (
-                            self.cfg.get("root_tv") and not self.cfg.get("root_anime")):
-                        real = "anime"           # (without an anime folder it goes to the TV shows)
-                out.setdefault(real, []).extend(group)
+                    if best and best.chance >= 0.5 and self._is_anime(best.title):
+                        real = "anime"
+                if self.fingerprints and real != "anime" and self._nothing_found(group[0], real):
+                    for f, k in self._kinds_by_fingerprint(group, real).items():
+                        out.setdefault(k, []).append(f)
+                else:
+                    out.setdefault(real, []).extend(group)
         order = {str(f): i for i, f in enumerate(files)}
         return {k: sorted(v, key=lambda f: order[str(f)]) for k, v in out.items()}
 
@@ -1655,6 +1753,9 @@ class MatchEngine:
         try:
             r, _ = self.result(path, media_type)
             out = self._best_matches(r)
+            by_file = self.by_fingerprint(path, media_type) if self._nothing_found(path, media_type) else None
+            if by_file:
+                out = self._first(by_file, out)
             guess = self.guess(path, media_type)
             known = self.choices.get(media_type, guess.title, guess.year)
             if known:
@@ -1672,6 +1773,11 @@ class MatchEngine:
         return [self._for_chooser(x, r.reason() if i == 0 else "") for i, x in enumerate(r.ranked[:limit])
                 if x.title.selected_id]
 
+    def _first(self, by_file, matches):
+        """The matches for the chooser, the one found by the file's fingerprint first."""
+        first = self._for_chooser(*by_file)
+        return [first] + [m for m in matches if (m["src"], m["id"]) != (first["src"], first["id"])]
+
     def _looked_up(self, path, media_type):
         """What was found for this file before the user chose, if anything."""
         group = self._groups.get((str(path), media_type)) or [path]
@@ -1687,7 +1793,17 @@ class MatchEngine:
         """[(name, files)]: one entry per show or movie. Extras go with their
         movie, and subtitles with their video, without a question."""
         videos = [f for f in files if not extra_kind(f)[0]]
-        groups = self.plan(videos, media_type)
+        groups = []
+        for group in self.plan(videos, media_type):
+            if not self.fingerprints or len(group) == 1 or self.guess(group[0], media_type).title_source == "file" \
+                    or not self._nothing_found(group[0], media_type):
+                groups.append(group)
+                continue
+            different = {}                 # nameless files share no more than a folder: one question for each title
+            for f in group:
+                found = self.by_fingerprint(f, media_type)
+                different.setdefault(found and id(found[0].title), []).append(f)
+            groups += different.values()
         return [(self.guess(g[0], media_type).title or g[0].stem, g) for g in groups]
 
     @staticmethod
@@ -1752,7 +1868,8 @@ class MatchEngine:
                         audio_channels = audio_channels or info.audio_channels
 
             tags = (video_codec, audio_codec, audio_channels, media_source, resolution)
-            if not title and not selected_title:
+            by_file = None if title or selected_title else self.by_fingerprint(path, media_type)
+            if not title and not selected_title and not by_file:
                 return Candidate(path, path.name, media_type, 0.0,
                                  error="No title found in the file or folder name")
 
@@ -1767,7 +1884,7 @@ class MatchEngine:
                 reason = f"You chose this {what}" + (" before" if known else "")
                 if media_type != "movie":
                     episode = self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
-            elif self.matcher.covers(media_type):
+            elif title and self.matcher.covers(media_type):
                 r, place = self.result(path, media_type)
                 reason, others = r.reason(), self._best_matches(r, 6)
                 chance = r.best.chance if r.best else 0.0
@@ -1776,9 +1893,28 @@ class MatchEngine:
                     if media_type != "movie":
                         episode = (self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
                                    if chosen_numbers else (r.best.files or [None] * (place + 1))[place])
-            else:                          # every database for this is turned off: the name is all there is
+                else:
+                    by_file = self.by_fingerprint(path, media_type)
+            elif title:                    # every database for this is turned off: the name is all there is
                 chance = (0.9 if guess.year else 0.6) if media_type == "movie" else 0.5
                 reason = f"From the name only: no {'movie ' if media_type == 'movie' else ''}database is turned on"
+            if by_file:
+                found, chance, reason = by_file[0].title, by_file[0].chance, by_file[1]
+                others = self._first(by_file, others)
+            elif found and media_type != "movie" and not (episode or guess.episodes or guess.date):
+                # The show is known, but the name doesn't say which episode this is
+                by_file = self.by_fingerprint(path, media_type)
+                if by_file and same_title(by_file[0].title, found):
+                    chance = min(chance, by_file[0].chance)
+                    reason += "; the episode comes from subtitles made for this exact file"
+                else:
+                    by_file = None
+            if by_file and media_type != "movie":
+                if chosen_numbers:
+                    episode = self.matcher.find_files(Clues(media_type, [found.name], files=[self._clue(path, guess)]), found)[0]
+                else:
+                    known, episode = self.known_file(path), (by_file[0].files or [None])[0]
+                    guess.season, guess.episodes, guess.date = known.season, self._with_known(guess, known), None
             if media_type == "movie":
                 cand = self._movie(path, found, title, guess, tags, chance, reason, detect_edition(path.stem, raw))
             else:
@@ -2110,4 +2246,5 @@ def make_engine(cfg, anidb=None):
                        tvmaze=TVMazeClient() if cfg.get("use_tvmaze", True) else None,
                        anidb=(anidb or AniDBClient()) if cfg.get("use_anidb", True) else None,
                        tmdb=TMDBClient(key) if key else None,
-                       cinemeta=CinemetaClient() if cfg.get("use_cinemeta", True) else None)
+                       cinemeta=CinemetaClient() if cfg.get("use_cinemeta", True) else None,
+                       fingerprints=fingerprints_from_config(cfg))

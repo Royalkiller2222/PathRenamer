@@ -21,7 +21,7 @@ The Python source is in [`src/`](src/):
 | `src/watchfolder.py` | The window's watch folder (runs watchscan in a thread) |
 | `src/mediaservers.py` | Jellyfin, Emby and Kodi scans; matching files to library folders |
 | `src/plex.py` | Plex scans and Sign in with Plex |
-| `src/opensubs.py` | OpenSubtitles.com search and download |
+| `src/opensubs.py` | OpenSubtitles.com search and download, and which movie or episode a file is by its fingerprint |
 | `src/automation.py` | After-rename jobs: subtitles, then the media server scan |
 | `src/licensing.py` | Free / Pro: trial, Polar license keys, the sealed license state |
 | `src/secret.py` | Encrypts tokens and passwords in config.json (Windows DPAPI) |
@@ -126,6 +126,11 @@ and season each one is comes from the community's
 [Anime-Lists](https://github.com/Anime-Lists/anime-lists), downloaded once a
 week like AniDB's titles.
 
+When a name leads nowhere, `MatchEngine.by_fingerprint` asks OpenSubtitles which
+movie or episode subtitles were made for this exact file (`moviehash`). Uploads
+can be mislabeled, so this is capped at `FINGERPRINT` (80%): always "Check". It
+is not part of the benchmark, which has names but no video files.
+
 ### The matching benchmark
 
 ```
@@ -189,7 +194,7 @@ Actions**:
 | --- | --- | --- |
 | `POLAR_ORGANIZATION_ID` | Variable | Your Polar organization ID. Setting it switches licensing on. |
 | `POLAR_PORTAL_URL` | Variable | Your Polar customer portal link (Manage My License). |
-| `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key. Without it, users enter their own. |
+| `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key, for subtitles and for finding files by their fingerprint. Without it, users enter their own. |
 | `TVDB_API_KEY` | Secret | The app's TheTVDB API key, for DVD, streaming and absolute orders. Without it, users can enter their own (Settings → API Keys); otherwise those orders come from TVmaze. |
 
 To start selling Pro:

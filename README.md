@@ -37,6 +37,7 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Subtitles are found and renamed with their video, with the right language
 - Featurettes, trailers and other extras go into their movie's folder, where Plex, Jellyfin and Emby show them
 - Episodes without numbers, or with wrong ones, are found by their episode title
+- Files whose name says nothing (`3f2a9c7e5b1d.mkv`) can be found by their fingerprint, when someone made subtitles for that exact file
 - Download missing subtitles from OpenSubtitles.com
 - Resolution and codecs read from the video when the name doesn't say
 - Move, copy or hard-link files (hard links keep torrents seeding)
