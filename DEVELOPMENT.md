@@ -10,6 +10,7 @@ The Python source is in [`src/`](src/):
 | --- | --- |
 | `src/main.py` | The Windows app: window, dialogs, tray |
 | `src/core.py` | The engine without a window: settings, scanning, matching, naming, renaming |
+| `src/matching.py` | Which show or movie is it: gathers candidates and weighs the evidence for each |
 | `src/version.py` | The version number (`APP_VERSION`) |
 | `src/parser.py` | Reads title, year, season and episode from release names and folders |
 | `src/scanner.py` | Subtitle language/flag detection and Plex subtitle names |
@@ -97,6 +98,44 @@ undo, subtitle pickup and naming, and duplicate detection on real files in a
 temp folder. They also build the real window offscreen in both layouts (switching
 layouts, the details panel, Settings, drag & drop). They pass with guessit 3.8
 (the version in the 1.2.0 build) and guessit 4.x.
+
+### How matching works
+
+`parser.py` reads what a name says. `MatchEngine` (core.py) puts files of the
+same show together and hands their clues to `Matcher` (matching.py), which:
+
+1. asks every database that is turned on (TVmaze, Cinemeta, AniDB's title
+   list; TMDB and TheTVDB with a key) and merges the same show into one
+   candidate by its ids;
+2. adds up the evidence for each candidate. Every clue has a weight in the
+   table in matching.py ("the weights"): title, year, country, episodes that
+   exist, episode titles, length, popularity;
+3. turns the scores into chances that add up to 100% together with "none of
+   these". A match is only sure (85% or more) when it fits well and nothing
+   else fits about as well.
+
+The weights describe kinds of clues. Never add a rule for one title: find out
+which clue was read or weighed wrong, and fix that.
+
+A new database needs a `name` and `titles(kind, text)`; the `Matcher`
+docstring lists what else it can offer. Picks the user made are kept in
+`choices.json` in the settings folder and win over everything else.
+
+AniDB keeps every season of an anime as a title of its own. Which TheTVDB show
+and season each one is comes from the community's
+[Anime-Lists](https://github.com/Anime-Lists/anime-lists), downloaded once a
+week like AniDB's titles.
+
+### The matching benchmark
+
+```
+python benchmark/run.py --details
+```
+
+scores matching on 628 real file names with checked answers, offline. Run it
+before and after every change to matching.py or parser.py, and undo a change
+that makes the held-out score worse. [benchmark/README.md](benchmark/README.md)
+explains the sets and how to record answers for new questions.
 
 ### Making a release
 
