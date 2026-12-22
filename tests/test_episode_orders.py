@@ -16,22 +16,20 @@ AIRED = [{"id": 101, "season": 1, "number": 1, "title": "The Train Job"},
 DVD = {111: (1, 1), 101: (1, 2), 102: (1, 3), 201: (2, 1)}
 
 
-class FakeTVMaze:
-    def __init__(self, alternate=None):
+class FakeTVMaze(core.TVMazeClient):
+    """The real client, answering for one show."""
+
+    def __init__(self, alternate=None, tvdb=None):
+        super().__init__()
         self.alternate = alternate if alternate is not None else {"dvd": DVD}
+        self.show = {"name": "Firefly", "id": 180, "premiered": "2002-09-20", "weight": 90,
+                     "externals": {"thetvdb": tvdb}}
 
-    def search_show(self, title):
-        return {"show": "Firefly", "id": 180, "year": "2002"}
-
-    def get_show_info(self, show_id):
-        return {"show": "Firefly", "id": show_id, "year": "2002"}
+    def _get(self, ep, **p):
+        return [{"show": self.show}] if ep == "/search/shows" else self.show if ep == "/shows/180" else None
 
     def get_episodes(self, show_id):
         return AIRED
-
-    def get_episode(self, show_id, season, number):
-        e = next((e for e in AIRED if (e["season"], e["number"]) == (season, number)), None)
-        return {"title": e["title"]} if e else None
 
     def get_alternate_order(self, show_id, kind):
         return self.alternate.get(kind)
@@ -220,8 +218,7 @@ def test_tvdb_logs_in_again_when_the_token_expires(tvdb):
 
 def test_engine_prefers_tvdb_and_falls_back_to_tvmaze(tmp_path, tvdb):
     client, _ = tvdb
-    maze = FakeTVMaze(alternate={})
-    maze.get_show_info = lambda show_id: {"show": "Firefly", "id": show_id, "year": "2002", "tvdb": 78874}
+    maze = FakeTVMaze(alternate={}, tvdb=78874)
     video, = make_files(tmp_path / "Firefly", "Firefly.S01E01.mkv")
     engine = MatchEngine(cfg=dict(core.DEFAULTS, read_media_info=False, episode_tv="dvd"), tvmaze=maze, tvdb=client)
     assert "S01E02 - The Train Job" in engine.match(video, "tv").dest_rel   # TheTVDB's DVD order

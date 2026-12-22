@@ -167,6 +167,7 @@ class ReleaseInfo:
     date: Optional[datetime.date] = None
     episode_title: str = ""
     explicit: bool = False       # the name has an SxxEyy / NxNN marker
+    aired: Optional[int] = None  # a year after the episode's number
     raw: dict = field(default_factory=dict)  # plain guessit result (codecs, resolution, ...)
 
 
@@ -413,7 +414,7 @@ def _fix_guessit_numbers(clean, spans, season, episodes, media_type):
 
     "Title - 107 - Name": guessit splits 107 into season 1 episode 7. For anime
     (absolute numbering) and whenever the split gives episode 0 ("100" -> S1E00)
-    the number stays whole.
+    or season 0 ("0012" -> S00E12) the number stays whole.
     "Show 03-20", "Lgds-02_17", "Ozk.02.09": guessit makes an episode range out
     of what is season 3 episode 20 (TV mode). Long or gappy lists are never right
     for one file: an explicit "E02" wins, otherwise the first number."""
@@ -423,7 +424,7 @@ def _fix_guessit_numbers(clean, spans, season, episodes, media_type):
         token = re.match(r"\d{3,4}(?![0-9])", clean[ss:])
         before = clean[ss - 1:ss] if ss else ""
         if token and ss < es < ss + token.end() and before.lower() not in ("s", "x", "e") \
-                and (media_type == "anime" or episodes[0] == 0):
+                and (media_type == "anime" or episodes[0] == 0 or season == 0):
             return None, [int(token.group())]
     if len(episodes) == 1 and season is None and media_type != "anime":
         # "Iron-Fist-2017-01_13": guessit keeps 13 and drops the season in front of it
@@ -482,7 +483,7 @@ def _title_words_only(text: str) -> bool:
 
 # Names made only of [bracket] groups, common for Chinese releases:
 # "[GM-Team][国漫][诛仙][Jade Dynasty][2022][11][HEVC][GB][4K]"
-_ALL_BRACKETS = re.compile(r"^(?:\s*[\[【][^\]】]*[\]】])+\s*$")
+_ALL_BRACKETS = re.compile(r"^(?:[\W_]*[\[【][^\]】]*[\]】])+[\W_]*$")      # also with signs between them: "【A】★【B】"
 _BRACKET_TAGS = {"国漫", "日漫", "动画", "番剧", "新番", "繁体", "简体", "简繁", "繁體", "簡體", "中字", "双语",
                  "gb", "big5", "chs", "cht", "jpn", "raw", "batch", "bd", "tv", "web", "end", "fin"}
 _TAG_KEYS = {"screen_size", "source", "video_codec", "audio_codec", "crc32", "container", "language",
@@ -500,7 +501,7 @@ def _parse_bracket_name(clean: str, media_type: str) -> Optional["ReleaseInfo"]:
     info = ReleaseInfo(raw=dict(_run_guessit(" ".join(groups), "episode")[0]))
     latin = cjk = None
     for g in groups[1:]:                 # the first group is the release group
-        num = re.fullmatch(r"(\d{1,4})(?:[vV]\d)?", g)
+        num = re.fullmatch(r"(\d{1,4})(?:[vV]\d)?(?:\s*[(（]?\s*(?:END|FIN|完)\s*[)）]?)?", g, re.IGNORECASE)
         if num:
             n = int(num.group(1))
             if len(num.group(1)) == 4 and 1900 <= n <= 2099:
@@ -777,7 +778,7 @@ def parse_release_name(name: str, media_type: str = "tv", folder: bool = False) 
             inner_marks.append(cut)
 
     if not episodes and not is_movie and not folder:
-        dashes = [m for m in re.finditer(r"[\s_]+-[\s_]+(?P<ep>\d{1,4})(?:[vV]\d)?(?=[\s_.\[(]|$)", clean)
+        dashes = [m for m in re.finditer(r"[\s_]+-[\s_]+(?P<ep>\d{1,4})(?:[vV]\d)?(?=[\s_.\[(]|$)(?!\.\d+\s?[GM]i?B)", clean)
                   if not 1900 <= int(m.group("ep")) <= 2099]
         if len(dashes) == 1:
             episodes = [int(dashes[0].group("ep"))]
@@ -875,7 +876,7 @@ def parse_release_name(name: str, media_type: str = "tv", folder: bool = False) 
 
     # TV: a year after the episode marker is an air date, not part of the show's name
     if not is_movie and year and ystart is not None and marker_start is not None and ystart > marker_start:
-        year = None
+        info.aired, year = year, None
 
     first_token = re.split(r"[\s.]", clean.strip())[0] if clean.strip() else ""
     info.obfuscated = bool(_OBFUSCATED.match(first_token)) and " " not in title
@@ -974,6 +975,8 @@ class MediaGuess:
     date: Optional[datetime.date] = None
     episode_title: str = ""
     title_source: str = ""       # "file", "folder" or ""
+    titles: List[str] = field(default_factory=list)     # every name it may go by, likeliest first
+    aired: Optional[int] = None  # a year after the episode's number: when it aired, not the show's
     raw: dict = field(default_factory=dict)
 
 
@@ -1019,6 +1022,23 @@ def _clean_episode_title(text: str) -> str:
 
 
 def analyse_path(path, media_type: str = "tv") -> MediaGuess:
+    """The best title and numbers for a file, and the other names it may go by."""
+    g, folder_title = _analyse(path, media_type)
+    names = [g.title]
+    if media_type == "movie" and g.title_source == "file":
+        # "2047 - Sights of Death", "Eliza Graves (Stonehearst Asylum)": one name or two
+        other = g.raw.get("alternative_title")
+        for o in other if isinstance(other, list) else [other]:
+            if o:
+                names = [f"{names[0]} {o}", *names, str(o)]
+    names.append(folder_title)
+    for t in list(names):
+        names += re.findall(r"\(([^()]{3,})\)", t or "")
+    g.titles = [t for t in dict.fromkeys(names) if t]
+    return g
+
+
+def _analyse(path, media_type: str) -> Tuple[MediaGuess, str]:
     """Combine the file name and its folders into one answer.
 
     The file name decides when it carries the title itself. The folder decides
@@ -1027,7 +1047,7 @@ def analyse_path(path, media_type: str = "tv") -> MediaGuess:
     path = Path(path)
     parts = path.parts
     f = parse_release_name(path.name, media_type)
-    g = MediaGuess(raw=f.raw, episode_title=_clean_episode_title(f.episode_title))
+    g = MediaGuess(raw=f.raw, episode_title=_clean_episode_title(f.episode_title), aired=f.aired)
 
     parent = parts[-2] if len(parts) >= 2 else ""
     folder_season = season_from_folder(parent)
@@ -1059,7 +1079,7 @@ def analyse_path(path, media_type: str = "tv") -> MediaGuess:
             g.title, g.year, g.title_source = folder_title, folder_year or f.year, "folder"
         elif file_title:
             g.title, g.year, g.title_source = file_title, f.year, "file"
-        return g
+        return g, folder_title
 
     # TV / anime. A file name with no episode information at all ("abc123.mkv"
     # inside "Show.S01E05.720p-GRP/") is not an episode name: the folder decides.
@@ -1109,4 +1129,4 @@ def analyse_path(path, media_type: str = "tv") -> MediaGuess:
             g.season = folder_info.season
         elif parent and parent != show_dir:
             g.season = parse_release_name(parent, media_type, folder=True).season
-    return g
+    return g, folder_title

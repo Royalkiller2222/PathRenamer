@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.8.0
+
+- New matching (`src/matching.py`). Every database that is turned on is asked,
+  and each show or movie found is weighed on its title (also its original and
+  other-language titles), year, country, whether the season and episode exist,
+  the episode's title, the video's length and how well known it is. The
+  confidence comes from that evidence and from how far ahead the best one is;
+  before, it was mostly a fixed 95%.
+- Unsure matches are marked "Check" and left alone by the watch folder and the
+  command line. A show without the file's episode, a wrong year, or two shows
+  with the same name are never taken for sure.
+- Every match says why: "Title matches, year 2005 matches, the episode exists"
+  or "Could also be The Office (2001)". In the window under the match, and on
+  the command line.
+- Files of the same show are matched together, so ten episodes decide which
+  show it is, not each on its own.
+- Preview asks which show or movie it is, every time, with the best guess
+  first (Enter takes it), a search box, "Not Sure, Decide for Me" and "Decide
+  the Other N Too".
+- Fix a whole show with one click: right-click a file → "Wrong Show? Change
+  All N Files To". Your pick is remembered for files with the same name.
+- Auto recognizes anime. AniDB's titles are connected to their season, so
+  "Chihayafuru 3 - 21" becomes S03E21, and numbers that run on ("- 63") become
+  a season and an episode. Without an anime folder, anime goes to the TV shows.
+- Auto also compares the best show with the best movie when a name could be
+  either ("Apollo 13", "Toradora! (2008) - 01").
+- Fansub names that are all brackets are read with signs between them.
+- A benchmark of 819 checked file names (`benchmark/`) that runs offline. On the
+  161 nobody tuned for, wrong but confident went from 45 to 1 and correct from
+  96 to 132.
+
 ## 1.7.0
 
 - Extras: files in Featurettes, Behind The Scenes, Deleted Scenes, Interviews,

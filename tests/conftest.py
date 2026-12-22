@@ -39,6 +39,13 @@ def no_update_checks(monkeypatch):
     monkeypatch.setattr(updates, "check", lambda current, session=None: None)
 
 
+@pytest.fixture(autouse=True)
+def no_saved_choices(tmp_path, monkeypatch):
+    """Shows picked in one test must not decide matches in another."""
+    import core
+    monkeypatch.setattr(core, "CHOICES_FILE", tmp_path / "choices.json")
+
+
 def ended_trial():
     """Config values for a Pro trial that ended long ago, sealed like the app does."""
     import licensing
@@ -145,6 +152,10 @@ class FakeResponse:
             raise ValueError("no JSON")
         return self._json
 
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise OSError(f"HTTP {self.status_code}")
+
 
 class FakeSession:
     """Answers requests from a table instead of the network.
@@ -170,3 +181,37 @@ class FakeSession:
 
     def post(self, url, **kwargs):
         return self.request("POST", url, **kwargs)
+
+
+def fake_maze(*shows):
+    """The real TVMaze client with a fake TVMaze behind it. shows: dicts with
+    name, id, year, episodes [(season, number, title[, date])], and optionally
+    finds (a word a search must contain), lists (alternate orders), aliases
+    and any field of TVMaze's own show record."""
+    import core
+
+    def record(show):
+        extra = {k: v for k, v in show.items() if k in ("externals", "genres", "network", "weight", "averageRuntime",
+                                                        "ended", "language", "type")}
+        return {"id": show["id"], "name": show["name"], "premiered": f"{show['year']}-01-01", "weight": 90, **extra}
+
+    class FakeMaze(core.TVMazeClient):
+        def __init__(self):
+            super().__init__()
+            self.searches = []
+
+        def _get(self, ep, **p):
+            if ep == "/search/shows":
+                self.searches.append(p["q"])
+                return [{"show": record(s)} for s in shows
+                        if s.get("finds", s["name"]).lower() in p["q"].lower()]
+            if ep == "/lookup/shows":
+                return next((record(s) for s in shows if (s.get("externals") or {}).get(*p) in p.values()), None)
+            show = next(s for s in shows if s["id"] == int(ep.split("/")[2]))
+            if ep.endswith("/episodes"):
+                return [{"id": n, "season": e[0], "number": e[1], "name": e[2], "airdate": (*e, "")[3]}
+                        for n, e in enumerate(show["episodes"], 1)]
+            if ep.endswith("/akas"):
+                return [{"name": n} for n in show.get("aliases", [])]
+            return record(show) if ep.count("/") == 2 else None
+    return FakeMaze()

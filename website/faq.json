@@ -22,7 +22,7 @@
   {"q": "What happens to subtitles in a Subs folder?",
    "a": "<p>They are found and renamed with their video, with the language Plex expects: <code>Movie (2021).eng.srt</code>, <code>Movie (2021).spa.srt</code>, and <code>.forced</code> or <code>.sdh</code> where the name says so.</p>"},
   {"q": "Does PathRenamer upload my files?",
-   "a": "<p>No. It reads file names, and the start and end of a file to tell its resolution and codecs. Titles are looked up on TVmaze, Cinemeta and AniDB (and TMDB if you add a key). When you download subtitles, OpenSubtitles gets the file's fingerprint and title. There are no ads and no tracking. Details: <a href=\"{{ root }}privacy/\">Privacy</a>.</p>"},
+   "a": "<p>No. It reads file names, and the start and end of a file to tell its resolution and codecs. Titles are looked up on TVmaze, Cinemeta, AniDB and TheTVDB (and TMDB if you add a key). When you download subtitles, OpenSubtitles gets the file's fingerprint and title. There are no ads and no tracking. Details: <a href=\"{{ root }}privacy/\">Privacy</a>.</p>"},
   {"q": "Is there a Mac or Linux version?",
    "a": "<p>Yes, with Docker. The Docker version runs on Linux, a Mac, a NAS (Synology, Unraid, QNAP, TrueNAS) or a Raspberry Pi. It names files exactly like the Windows app, renames new downloads on its own, and has every free feature. See the <a href=\"{{ repo_url }}/blob/main/DOCKER.md\">Docker guide</a>. The app with a window is for Windows 10 and 11.</p>"},
   {"q": "Where are my settings stored?",

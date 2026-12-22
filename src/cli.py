@@ -30,14 +30,13 @@ from pathlib import Path  # noqa: E402
 import core              # noqa: E402
 import updates           # noqa: E402
 from core import (APP_VERSION, BUY_URL, DEFAULTS, HISTORY_PATH, LICENSE_KEYS, OPENSUBTITLES_APP_KEY,  # noqa: E402
-                  RENAME_ACTIONS, SUB_EXT, VIDEO_EXT, License, OpenSubtitlesClient, OpenSubtitlesError,
-                  RenameHistory, Renamer, cfg_load, cfg_save, describe_batch, detect_media_type,
-                  fetch_subtitles, make_engine, match_files, parse_languages, place_groups, protect,
+                  RENAME_ACTIONS, SUB_EXT, SURE, VIDEO_EXT, License, OpenSubtitlesClient, OpenSubtitlesError,
+                  RenameHistory, Renamer, cfg_load, cfg_save, describe_batch,
+                  fetch_subtitles, make_engine, match_by_type, parse_languages, place_groups, protect,
                   rename_groups, run_after_rename, scan_folder, server_from_config, unprotect)
 from licensing import LicenseError  # noqa: E402
 from watchscan import watch_forever  # noqa: E402
 
-SURE = 0.85                      # matches at least this sure are renamed without asking (as in the app)
 TYPES = ("auto", "tv", "movie", "anime")
 TYPE_NAMES = {"tv": "TV shows", "movie": "Movies", "anime": "Anime"}
 ENV_SETTINGS = {
@@ -151,15 +150,7 @@ def destination(cfg, kind, to=None):
 
 def match(files, cfg, chosen="auto", to=None, engine=None):
     """[(media type, library folder, [Candidate])], one entry per type."""
-    groups = {}
-    for f in files:
-        groups.setdefault(detect_media_type(f, chosen), []).append(f)
-    engine = engine or make_engine(cfg)
-    out = []
-    for kind, batch in groups.items():
-        dst = destination(cfg, kind, to)
-        out.append((kind, dst, list(match_files(batch, engine, kind, dst or "."))))
-    return out
+    return match_by_type(files, engine or make_engine(cfg), chosen, lambda kind: destination(cfg, kind, to))
 
 
 def verdict(c, include_unsure=False):
@@ -169,7 +160,8 @@ def verdict(c, include_unsure=False):
     if c.conflict:
         return "conflict", "a file with the new name is already in the library"
     if c.confidence < SURE and not include_unsure:
-        return "unsure", f"not sure it's the right title ({c.confidence:.0%}): check it, then add --include-unsure"
+        return "unsure", (f"not sure ({c.confidence:.0%}): {c.reason or 'the title may be wrong'}. "
+                          "Check it, then add --include-unsure")
     return "ok", ""
 
 
@@ -183,6 +175,8 @@ def show(kind, dst, cands, include_unsure=False):
             say(f"       -> {c.dest_rel}")
             for _, rel in c.subtitles:
                 say(f"          + {rel}")
+        if state != "unsure" and not c.error and c.reason:
+            say(f"       {c.reason}")
         if why:
             say(f"       {why}")
 

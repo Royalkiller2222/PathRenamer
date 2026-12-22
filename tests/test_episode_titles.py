@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import core
-from conftest import make_files
+from conftest import fake_maze, make_files
 from core import MatchEngine, best_episode_title, episode_title_text
 from parser import analyse_path
 
@@ -15,25 +15,9 @@ EPISODES = [{"season": 1, "number": 1, "title": "Pilot"}, {"season": 2, "number"
             {"season": 3, "number": 24, "title": "The Job (2)"}]
 
 
-class FakeTVMaze:
-    """Answers like TVMazeClient for one show."""
-
-    def __init__(self):
-        self.searches = []
-
-    def search_show(self, title):
-        self.searches.append(title)
-        return {"show": "The Office", "id": 526, "year": "2005"} if "office" in title.lower() else None
-
-    def get_show_info(self, show_id):
-        return {"show": "The Office", "id": show_id, "year": "2005"}
-
-    def get_episodes(self, show_id):
-        return EPISODES
-
-    def get_episode(self, show_id, season, number):
-        e = next((e for e in EPISODES if (e["season"], e["number"]) == (season, number)), None)
-        return {"title": e["title"]} if e else None
+def office():
+    return fake_maze(dict(name="The Office", id=526, year=2005, finds="office",
+                          episodes=[(e["season"], e["number"], e["title"]) for e in EPISODES]))
 
 
 @pytest.mark.parametrize("name, words", [
@@ -59,7 +43,7 @@ def test_closest_title_wins_unless_two_are_as_close():
 
 
 def _engine(**cfg):
-    return MatchEngine(cfg=dict(core.DEFAULTS, read_media_info=False, **cfg), tvmaze=FakeTVMaze())
+    return MatchEngine(cfg=dict(core.DEFAULTS, read_media_info=False, **cfg), tvmaze=office())
 
 
 def test_a_name_without_numbers_is_matched_by_its_title(tmp_path):
@@ -107,6 +91,7 @@ def test_episode_lists_and_answers_are_fetched_once():
         def json(self):
             return [{"season": 1, "number": 1, "name": "Pilot"}, {"season": 1, "number": None, "name": "Special"}]
     client.s.get = lambda url, params=None, timeout=None: calls.append(url) or Response()
-    assert client.get_episodes(526) == [{"id": None, "season": 1, "number": 1, "title": "Pilot"}]
+    assert client.get_episodes(526) == [{"id": None, "season": 1, "number": 1, "title": "Pilot",
+                                         "date": ""}]
     client.get_episodes(526)
     assert len(calls) == 1

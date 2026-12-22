@@ -23,13 +23,16 @@ Support me at: https://ko-fi.com/pathrenamer
 ## How to use it
 
 1. The first time, pick your library folders (TV Shows, Movies, Anime) in Settings.
-2. Choose or drop your downloads folder, and pick TV Shows, Movies or Anime.
-3. Click **Preview** to see the new names, then **Rename Files**.
+2. Choose or drop your downloads folder. Pick TV Shows, Movies or Anime, or leave it on Auto.
+3. Click **Preview**. PathRenamer asks which show or movie it is, with its best guess first: press Enter to take it.
+4. Check the new names, then click **Rename Files**.
 
-Something wrong? Right-click a row to fix its name, episode or match. **Undo** puts files back, and **Edit → Rename History** can undo older renames too.
+Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes every file of it at once, and PathRenamer remembers your pick. You can also right-click a row to fix its name or episode. **Undo** puts files back, and **Edit → Rename History** can undo older renames too.
 
 ## Highlights
 
+- Knows shows and movies by their title in many languages, tells remakes and same-name shows apart, and says why it chose a match
+- Asks when it isn't sure: a file marked **Check** is never renamed on its own
 - Clean names for Plex, Jellyfin, Emby and Kodi (and apps that play from them, like Plezy), including multi-episode files, daily shows, specials and movie editions
 - Subtitles are found and renamed with their video, with the right language
 - Featurettes, trailers and other extras go into their movie's folder, where Plex, Jellyfin and Emby show them
