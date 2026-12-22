@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import fake_maze
+
 
 @pytest.fixture
 def engine(main):
@@ -46,39 +48,28 @@ def test_no_episode_number_is_an_error_not_s01e01(engine):
     assert cand.error and "episode" in cand.error
 
 
-class FakeTVMaze:
-    titles = {(1, 1): "Simpsons Roasting on an Open Fire", (1, 2): "Bart the Genius"}
-
-    def search_show(self, title):
-        return {"show": "The Simpsons", "id": 83, "year": "1989"}
-
-    def get_episode(self, show_id, season, episode):
-        t = self.titles.get((season, episode))
-        return {"title": t} if t else None
-
-    def get_episode_by_date(self, show_id, air_date):
-        return {"title": f"Episode of {air_date.isoformat()}"}
-
-    def get_show_info(self, show_id):
-        return {"show": "The Simpsons", "id": show_id, "year": "1989"}
+SIMPSONS = dict(name="The Simpsons", id=83, year=1989, finds="simpsons",
+                episodes=[(1, 1, "Simpsons Roasting on an Open Fire"), (1, 2, "Bart the Genius")])
+DAILY_SHOW = dict(name="The Daily Show", id=249, year=1996, finds="daily show",
+                  episodes=[(2024, 60, "Episode of 2024-05-17", "2024-05-17")])
 
 
 def test_multi_episode_titles_are_joined(main):
-    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=FakeTVMaze())
+    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=fake_maze(SIMPSONS, DAILY_SHOW))
     cand = engine.match(Path("/dl/The.Simpsons.S01E01E02.1080p.mkv"), "tv")
     assert cand.dest_rel == ("The Simpsons (1989)/Season 01/The Simpsons S01E01-E02 - "
                              "Simpsons Roasting on an Open Fire & Bart the Genius.mkv")
 
 
 def test_daily_show_looks_up_by_air_date(main):
-    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=FakeTVMaze())
+    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=fake_maze(SIMPSONS, DAILY_SHOW))
     cand = engine.match(Path("/dl/The.Daily.Show.2024.05.17.Guest.Name.720p.mkv"), "tv")
-    assert cand.dest_rel == ("The Simpsons (1989)/Season 2024/"
-                             "The Simpsons 2024-05-17 - Episode of 2024-05-17.mkv")
+    assert cand.dest_rel == ("The Daily Show (1996)/Season 2024/"
+                             "The Daily Show 2024-05-17 - Episode of 2024-05-17.mkv")
 
 
 def test_selected_show_is_used(main):
-    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=FakeTVMaze())
+    engine = main.MatchEngine(cfg=dict(main.DEFAULTS), tvmaze=fake_maze(SIMPSONS, DAILY_SHOW))
     cand = engine.match_with_override(Path("/dl/simpsons.s01e02.mkv"), "tv",
                                       selected_title="The Simpsons", selected_id=("tvmaze", 83))
     assert cand.dest_rel == "The Simpsons (1989)/Season 01/The Simpsons S01E02 - Bart the Genius.mkv"

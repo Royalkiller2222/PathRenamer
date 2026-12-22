@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import (QColor, QAction, QActionGroup, QDesktopServices, QDragEnterEvent,
                          QDropEvent, QKeySequence, QShortcut, QPainter, QPalette)
-from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QLocalServer, QLocalSocket
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QObject, QUrl, QTimer, QVariantAnimation,
                           QEasingCurve, QByteArray, QEvent)
 from watchfolder import FolderWatcher
@@ -630,7 +630,7 @@ class SettingsDialog(QDialog):
         self.remember_folders.setChecked(self.cfg.get("remember_folders", True))
         gl2.addRow(self.remember_folders)
 
-        self.auto_detect_type = QCheckBox("Auto-detect media type from folder structure")
+        self.auto_detect_type = QCheckBox("Detect by itself whether files are TV shows, movies or anime")
         self.auto_detect_type.setChecked(self.cfg.get("auto_detect_type", False))
         gl2.addRow(self.auto_detect_type)
 
@@ -974,11 +974,11 @@ class SettingsDialog(QDialog):
         self.use_anidb.setChecked(self.cfg.get("use_anidb", True))
         gl.addRow(self.use_anidb)
 
-        self.use_cinemeta = QCheckBox("Use Cinemeta for movie titles && years (no key)")
+        self.use_cinemeta = QCheckBox("Use Cinemeta for movies and TV shows (no key)")
         self.use_cinemeta.setChecked(self.cfg.get("use_cinemeta", True))
         gl.addRow(self.use_cinemeta)
 
-        note = QLabel("TVMaze (TV), AniDB (anime) and Cinemeta (movies) are free — no key needed.")
+        note = QLabel("TVMaze (TV), AniDB (anime) and Cinemeta (movies and TV) are free — no key needed.")
         note.setStyleSheet("color:#888;font-size:11px")
         gl.addRow("", note)
 
@@ -1056,7 +1056,7 @@ class SettingsDialog(QDialog):
 
         credits = QLabel(
             "Show and episode data from TVmaze (CC BY-SA 4.0), movie data from Cinemeta, anime data "
-            "from AniDB, subtitles from OpenSubtitles.com, episode orders from TheTVDB "
+            "from AniDB and Anime-Lists, subtitles from OpenSubtitles.com, episode orders from TheTVDB "
             "(metadata provided by TheTVDB, thetvdb.com). With your own key, movie data from TMDB: "
             "this product uses the TMDB API but is not endorsed or certified by TMDB.")
         credits.setWordWrap(True)
@@ -1238,7 +1238,7 @@ class RenameTable(QTableWidget):
 
     # Starting share of the width for each column; every column can be
     # resized by dragging its header edge, and text wraps to fit.
-    COLUMN_SHARES = (0.28, 0.17, 0.33, 0.11, 0.11)
+    COLUMN_SHARES = (0.25, 0.25, 0.30, 0.09, 0.11)
 
     def set_modern(self, modern: bool, density: str = "comfortable"):
         """Modern layout: smooth scrolling, no grid, subtitle counts instead of
@@ -1339,9 +1339,11 @@ class RenameTable(QTableWidget):
             bg, fg, status = *self._row_colors["error"], f"⚠ Error: {c.error[:50]}"
         elif c.conflict:
             bg, fg, status = *self._row_colors["conflict"], "✖ Conflict"
-        elif c.confidence >= 0.85: bg, fg, status = *self._row_colors["ok"], "✔ Ready"
+        elif c.confidence >= SURE: bg, fg, status = *self._row_colors["ok"], "✔ Ready"
         else:
-            bg, fg, status = *self._row_colors["low"], f"? Low ({int(c.confidence*100)}%)"
+            bg, fg, status = *self._row_colors["low"], f"? Check ({int(c.confidence*100)}%)"
+        if c.reason and not c.error:
+            detected += f"\n{c.reason}"
 
         sub_count = len(c.subtitles) if hasattr(c, "subtitles") and c.subtitles else 0
         if self._modern:
@@ -1358,7 +1360,7 @@ class RenameTable(QTableWidget):
         sub_tip = "\n".join(f"{s.name}  →  {Path(d).name}" for s, d in c.subtitles) if sub_count else ""
 
         texts = [c.source.name, detected, new_path, sub_text, status]
-        tips = [str(c.source), "", new_path, sub_tip, c.error]
+        tips = [str(c.source), c.reason, new_path, sub_tip, c.error or c.reason]
         for col, text in enumerate(texts):
             item = QTableWidgetItem(text)
             item.setBackground(bg); item.setForeground(fg)
@@ -1491,42 +1493,108 @@ class ScanWorker(QObject):
 #  MATCH SELECTOR DIALOG
 # ═══════════════════════════════════════════════════════════════════
 class MatchSelectorDialog(QDialog):
-    def __init__(self, filename, matches, parent=None):
+    """Which show (or movie) is this? The best guess comes first, with the
+    reason; the search box finds any other one.
+
+    search: title -> matches. whole: how many files one choice can change (a
+    box asks whether to change them all). more: how many questions come after
+    this one; the dialog then also offers to answer them itself."""
+    DECIDE, DECIDE_ALL = 2, 3             # besides Accepted and Rejected
+
+    def __init__(self, filename, matches, parent=None, search=None, query="", files=(), kind="tv",
+                 whole=0, more=None):
         super().__init__(parent)
-        self.matches = matches
+        self.matches = list(matches)
         self.selected_match = None
+        self.search, self.kind = search, kind
+        self.jobs = BackgroundJobs(self)
         self.setWindowTitle(f"Select Match - {filename}")
-        self.setMinimumSize(900, 650)
-        self._build_ui()
+        self.setMinimumSize(760, 480)
+        self.resize(920, 680)
+        self._build_ui(query, list(files), whole, more)
+        self._show_matches(self.matches)
 
-    def _build_ui(self):
+    def _build_ui(self, query, files, whole, more):
         L = QVBoxLayout(self)
+        what = "movie" if self.kind == "movie" else "show"
+        head = QLabel(f"<b>Which {what} is this?</b>")
+        head.setStyleSheet("font-size: 16px;")
+        L.addWidget(head)
+        if files:
+            names = QLabel(files[0].name + (f"   and {len(files) - 1} more" if len(files) > 1 else ""))
+            names.setWordWrap(True)
+            names.setToolTip("\n".join(f.name for f in files[:30]) + ("\n…" if len(files) > 30 else ""))
+            L.addWidget(names)
+        row = QHBoxLayout()
+        self.query = QLineEdit(query)
+        self.query.setPlaceholderText(f"Search for another {what}")
+        self.query.returnPressed.connect(self._search)
+        self.btn_search = QPushButton("Search")
+        self.btn_search.setAutoDefault(False)
+        self.btn_search.clicked.connect(self._search)
+        row.addWidget(self.query, 1); row.addWidget(self.btn_search)
+        if self.search is not None:
+            L.addLayout(row)
+        self.note = QLabel(); self.note.setWordWrap(True)
+        L.addWidget(self.note)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        L.addWidget(self.scroll, 1)
+        self.whole = QCheckBox(f"Change all {whole} files of this {what}")
+        self.whole.setChecked(True)
+        self.whole.setVisible(whole > 1)
+        L.addWidget(self.whole)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setMinimumHeight(550)
+        buttons = QHBoxLayout()
+        cancel = QPushButton("Cancel"); cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel); buttons.addStretch()
+        self.btn_decide = QPushButton("Not Sure, Decide for Me"); self.btn_decide.setAutoDefault(False)
+        self.btn_decide.setToolTip("PathRenamer uses its own best match. If it isn't sure, the preview says so.")
+        self.btn_decide.clicked.connect(lambda: self.done(self.DECIDE))
+        self.btn_decide_all = QPushButton(f"Decide the Other {more} Too" if more else ""); self.btn_decide_all.setAutoDefault(False)
+        self.btn_decide_all.setToolTip("Stop asking: PathRenamer uses its own best match for this one and the rest.")
+        self.btn_decide_all.clicked.connect(lambda: self.done(self.DECIDE_ALL))
+        for b, shown in ((self.btn_decide, more is not None), (self.btn_decide_all, bool(more))):
+            buttons.addWidget(b)
+            b.setVisible(shown)
+        L.addLayout(buttons)
 
+    def _show_matches(self, matches):
+        self.matches = list(matches)
         grid = QWidget()
         gl = QGridLayout(grid)
-        gl.setSpacing(20)
-
+        gl.setSpacing(14)
         for i, m in enumerate(self.matches):
-            card = self._create_match_card(m)
-            gl.addWidget(card, i // 2, i % 2)
+            gl.addWidget(self._create_match_card(m, best=i == 0), i // 2, i % 2)
+        gl.setRowStretch(len(self.matches) // 2 + 1, 1)
+        self.scroll.setWidget(grid)
+        if self.matches:
+            self.note.setText("")
+        else:
+            self.note.setText("Nothing found with this name. Try a shorter name, or the name in English.")
+            self.query.setFocus()
+            self.query.selectAll()
+        self.note.setVisible(not self.matches)
 
-        scroll.setWidget(grid)
-        L.addWidget(scroll)
+    def _search(self):
+        text = self.query.text().strip()
+        if not text or self.search is None or not self.btn_search.isEnabled():
+            return
+        self.btn_search.setEnabled(False)
+        self.btn_search.setText("Searching…")
 
-        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        btns.rejected.connect(self.reject)
-        L.addWidget(btns)
+        def done(matches, error):
+            self.btn_search.setEnabled(True)
+            self.btn_search.setText("Search")
+            self._show_matches(matches or [])
+        self.jobs.run(lambda: self.search(text), done)
 
-    def _create_match_card(self, match):
+    def _create_match_card(self, match, best=False):
         card = QFrame()
-        card.setFrameStyle(QFrame.Shape.Box)
-        card.setLineWidth(1)
-        card.setMinimumHeight(280)
-        card.setMinimumWidth(380)
+        card.setObjectName("card")
+        card.setMinimumWidth(340)
 
         hl = QHBoxLayout(card)
 
@@ -1563,16 +1631,21 @@ class MatchSelectorDialog(QDialog):
 
         info_frame = QWidget()
         info_layout = QVBoxLayout(info_frame)
+        if best and match.get("reason"):
+            why = QLabel(f"<b>Best match:</b> {html.escape(match['reason'])}")
+            why.setWordWrap(True)
+            info_layout.addWidget(why)
 
         title_text = match.get("title", match.get("show", "Unknown"))
-        title = QLabel(f"<b>{title_text}</b>")
+        title = QLabel(f"<b>{html.escape(title_text)}</b>")
         title.setWordWrap(True)
         title.setStyleSheet("font-size: 14px;")
         info_layout.addWidget(title)
 
         year = match.get("year", "") or match.get("first_air_date", "") or match.get("release_date", "")
         if year and len(str(year)) == 4:
-            info_layout.addWidget(QLabel(f"Year: {year}"))
+            where = f"  ·  {match['country']}" if match.get("country") else ""
+            info_layout.addWidget(QLabel(f"Year: {year}{where}"))
 
         rating = match.get("rating", 0)
         if rating:
@@ -1584,9 +1657,12 @@ class MatchSelectorDialog(QDialog):
             desc.setWordWrap(True)
             desc.setStyleSheet("color: #888; font-size: 11px;")
             info_layout.addWidget(desc)
+        info_layout.addStretch()
 
         btn = QPushButton("Use This Match")
         btn.setMinimumHeight(30)
+        btn.setAutoDefault(best)
+        btn.setDefault(best)                    # Enter takes the best match
         btn.clicked.connect(lambda: self._select(match))
         info_layout.addWidget(btn)
 
@@ -1596,63 +1672,27 @@ class MatchSelectorDialog(QDialog):
         return card
 
     def _load_poster(self, label, url):
-        try:
+        """Fetch a poster in the background; the dialog stays usable."""
+        def fetch():
             import requests
-            response = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
-            if response.status_code == 200:
-                from PyQt6.QtGui import QPixmap
-                pixmap = QPixmap()
-                pixmap.loadFromData(response.content)
-                if not pixmap.isNull() and pixmap.width() > 0:
+            r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            return r.content
+
+        def done(content, error):
+            from PyQt6.QtGui import QPixmap
+            pixmap = QPixmap()
+            try:
+                if content and pixmap.loadFromData(content) and pixmap.width() > 0:
                     label.setText("")
-                    label.setPixmap(pixmap.scaled(120, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                    label.setPixmap(pixmap.scaled(120, 180, Qt.AspectRatioMode.KeepAspectRatio,
+                                                  Qt.TransformationMode.SmoothTransformation))
                     label.setStyleSheet("background: transparent; border: 1px solid #45475a;")
-                    log.info(f"Poster loaded successfully: {url}")
                 else:
                     label.setText("No Image")
-                    label.setStyleSheet("color: #666; background: #2a2a3a;")
-                    log.warning("Poster image empty or invalid")
-            else:
-                label.setText("No Image")
-                label.setStyleSheet("color: #666; background: #2a2a3a;")
-                log.warning(f"Poster HTTP error: {response.status_code}")
-        except Exception as e:
-            log.warning(f"Poster fetch exception: {e}")
-            label.setText("No Image")
-            label.setStyleSheet("color: #666; background: #2a2a3a;")
-
-    def _on_poster_timeout(self, reply, label):
-        if reply.isRunning():
-            reply.abort()
-        label.setText("Timeout")
-        label.setStyleSheet("color: #666; background: #2a2a3a;")
-        log.warning("Poster request timed out")
-
-    def _on_poster_loaded(self, reply, label):
-        try:
-            if reply.error() == 0:
-                data = reply.readAll()
-                from PyQt6.QtGui import QPixmap
-                pixmap = QPixmap()
-                pixmap.loadFromData(data)
-                if not pixmap.isNull() and pixmap.width() > 0:
-                    label.setText("")
-                    label.setPixmap(pixmap.scaled(120, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-                    label.setStyleSheet("background: transparent; border: 1px solid #45475a;")
-                    log.info("Poster loaded successfully")
-                else:
-                    label.setText("No Image")
-                    label.setStyleSheet("color: #666; background: #2a2a3a;")
-                    log.warning("Poster image empty or invalid")
-            else:
-                label.setText("No Image")
-                label.setStyleSheet("color: #666; background: #2a2a3a;")
-                log.warning(f"Poster HTTP error: {reply.error()} - {reply.errorString()}")
-            reply.deleteLater()
-        except Exception as e:
-            label.setText("No Image")
-            label.setStyleSheet("color: #666; background: #2a2a3a;")
-            log.warning(f"Poster load exception: {e}")
+            except RuntimeError:                 # another search replaced the card meanwhile
+                pass
+        self.jobs.run(fetch, done)
 
     def _select(self, match):
         self.selected_match = match
@@ -2494,7 +2534,7 @@ class DetailsPanel(QFrame):
             dest = str(Path(dest_root) / cand.dest_rel) if dest_root else cand.dest_rel
             info.append(arrow + esc(dest))
             info.append(muted("A file with this name already exists there, so it will be skipped.")
-                        if cand.conflict else muted(f"Match confidence {int(cand.confidence * 100)}%"))
+                        if cand.conflict else muted(f"Match confidence {int(cand.confidence * 100)}%" + (f": {cand.reason}" if cand.reason else "")))
         if cand.subtitles:
             subs = [f"<b>Subtitles ({len(cand.subtitles)})</b>"]
             subs += [esc(s.name) + arrow + esc(Path(d).name) for s, d in cand.subtitles]
@@ -2779,11 +2819,13 @@ class MainWindow(QMainWindow):
         self.table.itemSelectionChanged.connect(self._update_fix_actions)
         self.btn_fix = QPushButton("Fix ▾")
         self.btn_fix.setObjectName("flat")
-        self.btn_fix.setToolTip("Fix the selected rows: edit the name, change the episode,\n"
-                                "choose a different match, reorder or number them in order.\n"
+        self.btn_fix.setToolTip("Fix the selected rows: change the whole show to another one, edit\n"
+                                "the name, change the episode, reorder or number them in order.\n"
                                 "(Also on right-click.)")
         fix_menu = QMenu(self.btn_fix)
-        for act in (self.act_edit_name, self.act_change_episode, self.act_choose_match, self.act_number):
+        other = fix_menu.addMenu("Wrong Show? Change It To")
+        fix_menu.aboutToShow.connect(lambda: self._fill_other_matches(other))
+        for act in (self.act_choose_match, self.act_edit_name, self.act_change_episode, self.act_number):
             fix_menu.addAction(act)
         fix_menu.addSeparator()
         fix_menu.addAction(self.act_move_up); fix_menu.addAction(self.act_move_down)
@@ -3222,8 +3264,8 @@ class MainWindow(QMainWindow):
     def _update_summary(self):
         cands = self.table.get_cands()
         ok = [c for c in cands if not c.error]
-        ready = sum(1 for c in ok if not c.conflict and c.confidence >= 0.85)
-        check = sum(1 for c in ok if not c.conflict and c.confidence < 0.85)
+        ready = sum(1 for c in ok if not c.conflict and c.confidence >= SURE)
+        check = sum(1 for c in ok if not c.conflict and c.confidence < SURE)
         conflicts = sum(1 for c in ok if c.conflict)
         errors = len(cands) - len(ok)
         subs = sum(len(c.subtitles) for c in ok if not c.conflict)
@@ -3489,20 +3531,14 @@ class MainWindow(QMainWindow):
         else:
             return QMessageBox.warning(self, "PathRenamer", "Please either drop files, select files from the list, or choose a source folder.")
 
-        # Optionally switch the media type based on folder names.
-        if self.cfg.get("auto_detect_type", False):
+        # Optionally switch the media type based on folder names (when they
+        # don't say, the shows found decide it: see _look_up).
+        detect = self.cfg.get("auto_detect_type", False)
+        if detect:
             detected = self._detect_media_type_from_paths(files)
-            if detected and detected != self._media_type():
-                idx = {"tv": 0, "movie": 1, "anime": 2}[detected]
-                self.combo.blockSignals(True)
-                self.combo.setCurrentIndex(idx)
-                self.combo.blockSignals(False)
-                self.seg.setCurrentIndex(idx)
-                self.cfg["media_type"] = detected
-                cfg_save(self.cfg)
-                self._update_library_label()
-                self.status.showMessage(f"Auto-detected media type: {detected}")
-                dst = self._get_destination()
+            detect = detected is None
+            self._use_detected_type(detected)
+            dst = self._get_destination()
 
         if not dst:
             return QMessageBox.warning(self, "PathRenamer", "Set destination folder in Settings (tab: Folders).")
@@ -3512,67 +3548,139 @@ class MainWindow(QMainWindow):
         if match_mode is None:
             return
 
-        # str(path) -> (title, (source, id)) chosen by the user.
-        selected_overrides = {}
-        media_type = self._media_type()
-
-        engine = MatchEngine(
-            cfg=self.cfg,
-            tvmaze=self.tvmaze,
-            anidb=self.anidb,
-            tmdb=self.tmdb,
-            cinemeta=self.cinemeta,
-        )
-
-        forced_match = None
+        engine = self._engine()
         if match_mode == "forced":
-            if self.tvmaze:
-                try:
-                    forced_match = self.tvmaze.get_show_by_tvdb_id(forced_id)
-                    if forced_match:
-                        log.info(f"Forced match found: {forced_match.get('show')} (TVDB ID: {forced_id})")
-                    else:
-                        log.warning(f"No show found for TVDB ID: {forced_id}")
-                        QMessageBox.warning(self, "Not Found", f"No show found for TVDB ID: {forced_id}")
-                        return
-                except Exception as e:
-                    log.error(f"Failed to lookup TVDB ID {forced_id}: {e}")
-                    QMessageBox.warning(self, "Error", f"Failed to lookup TVDB ID: {e}")
-                    return
-            else:
+            if not self.tvmaze:
                 QMessageBox.warning(self, "Error", "TVMaze not available for forced match")
                 return
+            try:
+                forced = self.tvmaze.get_show_by_tvdb_id(forced_id)
+            except Exception as e:
+                log.error(f"Failed to lookup TVDB ID {forced_id}: {e}")
+                QMessageBox.warning(self, "Error", f"Failed to lookup TVDB ID: {e}")
+                return
+            if not forced:
+                log.warning(f"No show found for TVDB ID: {forced_id}")
+                QMessageBox.warning(self, "Not Found", f"No show found for TVDB ID: {forced_id}")
+                return
+            log.info(f"Forced match found: {forced.get('show')} (TVDB ID: {forced_id})")
+            chosen = (forced.get("show", "Unknown"), ("tvmaze", forced.get("id")))
+            self._scan_with_choices(files, engine, dst, {str(f): chosen for f in files})
+            return
+        self._look_up(files, engine, dst, detect)
 
-            if forced_match:
-                for f in files:
-                    selected_overrides[str(f)] = (forced_match.get("show", "Unknown"),
-                                                  ("tvmaze", forced_match.get("id")))
+    def _use_detected_type(self, detected):
+        if not detected or detected == self._media_type():
+            return
+        idx = self.MEDIA_TYPES.index(detected)
+        self.combo.blockSignals(True)
+        self.combo.setCurrentIndex(idx)
+        self.combo.blockSignals(False)
+        self.seg.setCurrentIndex(idx)
+        self.cfg["media_type"] = detected
+        cfg_save(self.cfg)
+        self._update_library_label()
+        self.status.showMessage(f"Auto-detected media type: {detected}")
 
-        else:
-            # Normal match: group the files by detected title and let the user
-            # confirm the match once per group.
-            groups = {}
-            for f in files:
-                groups.setdefault(derive_title_for(f, media_type), []).append(f)
-            log.info(f"Detected {len(groups)} title group(s): {list(groups)}")
-            for title, group_files in groups.items():
-                matches = engine.search_all_matches(group_files[0], media_type)
-                if not matches:
-                    continue
-                dlg = MatchSelectorDialog(f"{title} — {len(group_files)} file(s)", matches, self)
-                if dlg.exec() and dlg.selected_match:
-                    selected = dlg.selected_match
-                    selected_title = selected.get("show", selected.get("title", ""))
-                    selected_id = selected.get("id")
-                    selected_src = selected.get("src", "tvmaze")
-                    log.info(f"Selected for group '{title}': '{selected_title}' ({selected_src} ID: {selected_id})")
-                    for ff in group_files:
-                        selected_overrides[str(ff)] = (selected_title, (selected_src, selected_id))
+    # ── Preview asks which show or movie each name stands for ────────
+    def _look_up(self, files, engine, dst, detect=False):
+        """Find the matches in the background, then ask about one show or movie
+        after the other. The next one is looked up while a question is open."""
+        self._scanning = True
+        self.btn_preview.setEnabled(False)
+        self.btn_rename.setEnabled(False)
+        self._update_summary()
+        self.pbar.setVisible(True); self.pbar.setMaximum(0)
+        self.status.showMessage("Looking up the names…")
+        media_type = self._media_type()
 
+        def work():
+            kind = media_type
+            if detect:
+                kinds = engine.sort_types(files)
+                kind = max(kinds, key=lambda k: len(kinds[k])) if kinds else kind
+            return kind, engine.to_ask_about(files, kind)
+
+        def done(result, error):
+            if error is not None:
+                self._stop_asking(f"The names couldn't be looked up: {error}")
+                return
+            kind, groups = result
+            if kind != media_type:
+                self._use_detected_type(kind)
+            log.info(f"Detected {len(groups)} title group(s): {[t for t, _ in groups]}")
+            ask = self._asking = {"files": files, "engine": engine, "dst": dst if kind == media_type
+                                  else self._get_destination(), "groups": groups, "found": {}, "at": 0,
+                                  "open": False, "over": False, "chosen": {}}
+            self._look_up_next(ask)
+        self.jobs.run(work, done)
+
+    def _look_up_next(self, ask):
+        i = len(ask["found"])
+        if i >= len(ask["groups"]):
+            self._ask_next(ask)
+            return
+        kind = self._media_type()
+
+        def done(matches, error):
+            if ask["over"]:
+                return
+            ask["found"][i] = matches or []
+            if i + 1 < len(ask["groups"]):
+                self._look_up_next(ask)
+            self._ask_next(ask)
+        self.jobs.run(lambda: ask["engine"].search_all_matches(ask["groups"][i][1][0], kind), done)
+
+    def _ask_next(self, ask):
+        while not ask["open"] and not ask["over"]:
+            i = ask["at"]
+            if i >= len(ask["groups"]):
+                self._finish_asking(ask)
+                return
+            if i not in ask["found"]:
+                return                             # still being looked up
+            title, files = ask["groups"][i]
+            kind, engine = self._media_type(), ask["engine"]
+            ask["open"], ask["at"] = True, i + 1
+            left = len(ask["groups"]) - i - 1
+            dlg = MatchSelectorDialog(f"{title} — {len(files)} file(s)", ask["found"][i], self,
+                                      search=lambda text: engine.search_title(text, kind), query=title,
+                                      files=files, kind=kind, more=left)
+            answer = dlg.exec()
+            ask["open"] = False
+            if answer == dlg.DialogCode.Accepted and dlg.selected_match:
+                chosen = self._chosen(dlg.selected_match)
+                log.info(f"Selected for group '{title}': {chosen}")
+                engine.remember(files[0], kind, *chosen)
+                ask["chosen"].update({str(f): chosen for f in files})
+            elif answer == dlg.DECIDE_ALL:
+                ask["at"] = len(ask["groups"])
+            elif answer != dlg.DECIDE:
+                ask["over"] = True
+                self._stop_asking("Preview cancelled.")
+
+    def _finish_asking(self, ask):
+        ask["over"] = True
+        self._scan_with_choices(ask["files"], ask["engine"], ask["dst"], ask["chosen"])
+
+    def _stop_asking(self, message):
+        self._scanning = False
+        self.pbar.setVisible(False)
+        self.btn_preview.setEnabled(True)
+        self.btn_rename.setEnabled(any(not c.error for c in self._cands))
+        self._update_summary()
+        self.status.showMessage(message)
+
+    @staticmethod
+    def _chosen(match):
+        """(title, (source, id)) for a match picked in the chooser."""
+        return match.get("show", match.get("title", "")), (match.get("src", "tvmaze"), match.get("id"))
+
+    def _scan_with_choices(self, files, engine, dst, chosen):
         # Per-file choices start fresh with every preview
-        self._title_overrides = dict(selected_overrides)
+        self._title_overrides = dict(chosen)          # str(path) -> (title, (source, id))
         self._episode_overrides = {}
-        self._start_scan(files, engine, media_type, dst, selected_overrides)
+        self._start_scan(files, engine, self._media_type(), dst, chosen)
 
     def _engine(self):
         return MatchEngine(cfg=self.cfg, tvmaze=self.tvmaze, anidb=self.anidb,
@@ -3613,6 +3721,7 @@ class MainWindow(QMainWindow):
     def _on_candidate(self, cand):
         row = self._replace_rows.pop(os.path.normcase(str(cand.source)), None) if self._replace_rows else None
         if row is not None and row < self.table.rowCount():
+            cand.others = cand.others or self.table.get_cands()[row].others
             self.table.replace_candidate(row, cand, self._get_destination())
         else:
             self.table.append_candidate(cand, self._get_destination())
@@ -3931,7 +4040,10 @@ class MainWindow(QMainWindow):
 
     def _table_menu(self, pos):
         menu = QMenu(self)
-        for act in (self.act_edit_name, self.act_change_episode, self.act_choose_match, self.act_number):
+        other = menu.addMenu("")
+        self._fill_other_matches(other)
+        other.menuAction().setVisible(bool(other.actions()))
+        for act in (self.act_choose_match, self.act_edit_name, self.act_change_episode, self.act_number):
             menu.addAction(act)
         menu.addSeparator()
         menu.addAction(self.act_move_up); menu.addAction(self.act_move_down)
@@ -4001,37 +4113,60 @@ class MainWindow(QMainWindow):
             title, season, episodes = dlg.values()
             self._rematch(rows, title=title, season=season, episodes=episodes)
 
+    def _rows_of_show(self, rows):
+        """One selected row stands for its whole show; several are taken as they are."""
+        cands = self.table.get_cands()
+        group = cands[rows[0]].group if len(rows) == 1 and rows[0] < len(cands) else ""
+        if not group or cands[rows[0]].extra:
+            return list(rows)
+        return [i for i, c in enumerate(cands) if c.group == group and not c.extra]
+
     def _choose_match(self):
         rows = self._rows_for_action()
         if not rows:
             return
-        cands = self.table.get_cands()
-        first = cands[rows[0]]
-        media_type = self._media_type()
-        start = first.title or derive_title_for(first.source, media_type)
-        title, ok = QInputDialog.getText(self, "Choose a Different Match",
-                                         "Search for the show or movie:", QLineEdit.EchoMode.Normal, start)
-        if not ok or not title.strip():
-            return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            matches = self._engine().search_title(title.strip(), media_type)
-        finally:
-            QApplication.restoreOverrideCursor()
-        if not matches:
-            QMessageBox.information(self, "Choose a Different Match", f"Nothing found for “{title.strip()}”.")
-            return
-        dlg = MatchSelectorDialog(f"{title.strip()} — {len(rows)} file(s)", matches, self)
+        first, whole = self.table.get_cands()[rows[0]], self._rows_of_show(rows)
+        kind, engine = self._media_type(), self._engine()
+        title = derive_title_for(first.source, kind)
+        dlg = MatchSelectorDialog(title, first.others, self, search=lambda text: engine.search_title(text, kind),
+                                  query=title, files=[self.table.get_cands()[r].source for r in whole], kind=kind,
+                                  whole=len(whole) if len(whole) > len(rows) else 0)
+        if not first.others:
+            dlg._search()
         if dlg.exec() and dlg.selected_match:
-            sel = dlg.selected_match
-            chosen = (sel.get("show", sel.get("title", "")), (sel.get("src", "tvmaze"), sel.get("id")))
-            self._rematch(rows, match=chosen)
+            self._rematch(whole if dlg.whole.isChecked() else rows, match=self._chosen(dlg.selected_match),
+                          remember=dlg.whole.isChecked())
 
-    def _rematch(self, rows, title=None, match=None, season=None, episodes=None):
+    def _fill_other_matches(self, menu):
+        """The next best matches: one click changes the whole show."""
+        menu.clear()
+        rows = sorted(self.table.selected_rows())
+        cands = self.table.get_cands()
+        if not rows or rows[0] >= len(cands) or self._scanning:
+            return
+        first, whole = cands[rows[0]], self._rows_of_show(rows)
+        what = "movie" if self._media_type() == "movie" else "show"
+        menu.setTitle(f"Wrong {what.title()}? Change " + (f"All {len(whole)} Files To" if len(whole) > 1 else "It To"))
+        for m in first.others:
+            if (m["title"], str(m["year"])) == (first.title, first.year) and first.confidence >= 0.35:
+                continue
+            act = menu.addAction(m["title"] + (f" ({m['year']})" if m["year"] else "")
+                                 + (f"  ·  {m['country']}" if m.get("country") else ""))
+            act.triggered.connect(lambda _=False, m=m: self._rematch(whole, match=self._chosen(m), remember=True))
+        if menu.actions():
+            menu.addSeparator()
+        menu.addAction(self.act_choose_match)
+
+    def _rematch(self, rows, title=None, match=None, season=None, episodes=None, remember=False):
         """Look the given rows up again with the user's choices, in place.
         title: a show name typed by the user; match: (title, (source, id)) picked
-        in the match chooser; episodes: one list of episode numbers per row."""
+        in the match chooser; episodes: one list of episode numbers per row.
+        remember: match the same name like this next time, too."""
         cands = self.table.get_cands()
+        engine = self._engine()
+        if match and remember:
+            for r in {cands[r].group: r for r in rows}.values():
+                engine.remember(cands[r].source, self._media_type(), *match)
         paths = [cands[r].source for r in rows]
         for i, (row, path) in enumerate(zip(rows, paths)):
             key = str(path)
@@ -4044,7 +4179,7 @@ class MainWindow(QMainWindow):
         sel = {str(p): self._title_overrides[str(p)] for p in paths if str(p) in self._title_overrides}
         eps = {str(p): self._episode_overrides[str(p)] for p in paths if str(p) in self._episode_overrides}
         replace = {os.path.normcase(str(p)): r for p, r in zip(paths, rows)}
-        self._start_scan(paths, self._engine(), self._media_type(), self._get_destination(),
+        self._start_scan(paths, engine, self._media_type(), self._get_destination(),
                          sel, eps, replace=replace)
 
     def _move_rows(self, delta):
@@ -4064,7 +4199,7 @@ class MainWindow(QMainWindow):
 
     # ── Drag & drop ─────────────────────────────────────────────────
     # ── Watch folder ─────────────────────────────────────────────────
-    WATCH_SURE = 0.85                 # matches at least this sure are renamed on their own
+    WATCH_SURE = SURE                 # matches at least this sure are renamed on their own
 
     def _apply_automation(self):
         """Start, move or stop the watch folder to match the settings."""
@@ -4114,9 +4249,6 @@ class MainWindow(QMainWindow):
         self._watch_queue.extend(paths)
         self._process_watch_queue()
 
-    def _watch_media_type(self, path, cfg=None):
-        return detect_media_type(path, (cfg or self.cfg).get("watch_media_type", "auto"))
-
     def _watch_engine(self):
         """The watch folder matches next to a normal preview, so it uses its
         own connections."""
@@ -4125,7 +4257,7 @@ class MainWindow(QMainWindow):
         return make_engine(self.cfg, self._watch_anidb)
 
     def _process_watch_queue(self):
-        """Match the next batch of new files (one kind at a time) in the background."""
+        """Match the new files in the background."""
         if self._watch_busy or not self._watch_queue:
             return
         queue, self._watch_queue = self._watch_queue, []
@@ -4133,20 +4265,8 @@ class MainWindow(QMainWindow):
         self._watch_busy = True
 
         def work():
-            batch, media_type, later = [], None, []
-            for path in queue:
-                if not path.exists():
-                    continue
-                kind = self._watch_media_type(path, cfg)
-                media_type = media_type or kind
-                (batch if kind == media_type else later).append(path)
-            dst = (cfg.get(f"root_{media_type}") or "").strip() if media_type else ""
-            cands = []
-            if batch:
-                worker = ScanWorker(batch, engine, media_type, dst)
-                worker.candidate_ready.connect(cands.append, Qt.ConnectionType.DirectConnection)
-                worker.run()
-            return media_type, dst, cands, later
+            return match_by_type([p for p in queue if p.exists()], engine, cfg.get("watch_media_type", "auto"),
+                                 lambda kind: cfg.get(f"root_{kind}"))
         self.jobs.run(work, self._on_watch_matched)
 
     def _on_watch_matched(self, result, error):
@@ -4155,9 +4275,8 @@ class MainWindow(QMainWindow):
             if error is not None:
                 self.status.showMessage(f"Watch folder: {error}")
                 return
-            media_type, dst, cands, later = result
-            self._watch_queue = later + self._watch_queue
-            self._handle_watch_matches(media_type, dst, cands)
+            for media_type, dst, cands in result:
+                self._handle_watch_matches(media_type, dst, cands)
         finally:
             self._process_watch_queue()
 

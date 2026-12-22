@@ -34,6 +34,12 @@ def test_reads_real_files(name, expected):
             info.audio_codec, info.audio_channels) == expected
 
 
+@pytest.mark.parametrize("name", ["h264_ac3_51.mkv", "vp9_vorbis_20.webm", "h264_aac_51.mp4", "hevc_ac3_51.mp4",
+                                  "h264_mp3_20.mov", "divx_ac3_51.avi"])
+def test_reads_the_length(name):
+    assert 0.03 < read_media_info(SAMPLES / name).minutes * 60 < 0.05      # one frame
+
+
 @pytest.mark.parametrize("size, label", [
     ((3840, 2160), "2160p"), ((3840, 1600), "2160p"), ((4096, 1716), "2160p"),
     ((2560, 1440), "1440p"), ((1920, 1080), "1080p"), ((1920, 800), "1080p"),

@@ -234,3 +234,11 @@ def test_season_folder_gives_the_season():
 def test_date_object_type():
     g = analyse_path("/x/The.Daily.Show.2024.05.17.Guest.Name.720p.WEB.h264.mkv", "tv")
     assert g.date == datetime.date(2024, 5, 17)
+
+
+def test_numbers_that_only_look_like_episodes():
+    g = analyse_path("/x/render_0012.mp4", "tv")
+    assert (g.title, g.season, g.episodes) == ("render", None, [12])          # not season 0
+    assert analyse_path("/x/Harbor Lights - 1.4GB.mkv", "tv").episodes == []
+    g = analyse_path("/x/Harbor.S01E02.2004.720p.mkv", "tv")
+    assert (g.episodes, g.year, g.aired) == ([2], None, 2004)

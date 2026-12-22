@@ -59,12 +59,11 @@ def test_unsure_files_go_to_the_preview(watch_window, qapp, tmp_path):
 
 
 def test_episodes_are_detected_by_name(watch_window, qapp, tmp_path):
-    w = watch_window(watch_auto_rename=False)
-    assert w._watch_media_type(Path("The.Office.S02E05.mkv")) == "tv"
-    assert w._watch_media_type(Path("Dune.Part.Two.2024.2160p.mkv")) == "movie"
-    assert w._watch_media_type(Path("[SubsPlease] Frieren - 12 (1080p).mkv")) == "tv"
-    w.cfg["watch_media_type"] = "anime"
-    assert w._watch_media_type(Path("Inception.2010.mkv")) == "anime"
+    engine = watch_window(watch_auto_rename=False)._watch_engine()
+    office, dune, frieren = files = [Path("The.Office.S02E05.mkv"), Path("Dune.Part.Two.2024.2160p.mkv"),
+                                     Path("[SubsPlease] Frieren - 12 (1080p).mkv")]
+    assert engine.sort_types(files) == {"tv": [office, frieren], "movie": [dune]}
+    assert engine.sort_types(files, "anime") == {"anime": files}
 
 
 def test_automatic_renaming_is_free_after_the_trial(watch_window, qapp, tmp_path, monkeypatch):

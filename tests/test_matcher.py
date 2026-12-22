@@ -1,0 +1,266 @@
+"""Which show or movie is it: the matcher weighs every clue, says how sure it
+is and why, and asks when it can't tell. Everything runs on made-up databases."""
+import gzip
+from pathlib import Path
+
+import pytest
+
+import core
+from conftest import FakeResponse, FakeSession, fake_maze
+from mediainfo import MediaInfo
+
+TEN = [(1, n, f"Chapter {n}") for n in range(1, 11)]
+US = {"country": {"name": "United States", "code": "US"}}
+UK = {"country": {"name": "United Kingdom", "code": "GB"}}
+
+
+class Movies:
+    """A made-up movie database: (name, year, popularity[, other names])."""
+    name = "tmdb"
+
+    def __init__(self, *movies, minutes=None, known=()):
+        self.movies, self.minutes, self.known = movies, minutes or {}, known
+
+    def titles(self, kind, text):
+        words = text.lower().split()
+        return [self._title(i) for i, m in enumerate(self.movies)
+                if kind == "movie" and any(w in " ".join([m[0], *(m[3] if len(m) > 3 else [])]).lower() for w in words)]
+
+    def _title(self, i):
+        name, year, popularity, *names = self.movies[i]
+        return core.Title("movie", name, str(year), ids={"tmdb": i + 1}, popularity=popularity,
+                          names=list(names[0]) if names else [])
+
+    def title_by_id(self, movie_id, kind):
+        return self._title(int(movie_id) - 1)
+
+    def complete(self, t):
+        t.runtime = self.minutes.get(t.name, 0)
+        t.known = t.name in self.known
+
+
+def engine(*shows, movies=(), minutes=None, known=(), anidb=None, **cfg):
+    return core.MatchEngine({**core.DEFAULTS, **cfg}, tvmaze=fake_maze(*shows) if shows else None, anidb=anidb,
+                            tmdb=Movies(*movies, minutes=minutes, known=known) if movies else None)
+
+
+def match(e, name, kind="tv"):
+    return e.match(Path(name), kind)
+
+
+def sure(cand):
+    return not cand.error and cand.confidence >= core.SURE
+
+
+# ── the show ──
+def test_the_year_tells_a_remake_from_the_original():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN),
+               dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN))
+    old, new = (match(e, f"Galaxy.Patrol.{y}.S01E02.720p.mkv") for y in (1978, 2004))
+    assert (old.year, new.year) == ("1978", "2004") and sure(old) and sure(new)
+    assert "year 1978 matches" in old.reason
+
+
+def test_two_equal_shows_are_asked_about():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN),
+               dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN))
+    c = match(e, "Galaxy.Patrol.S01E02.720p.mkv")
+    assert not sure(c) and c.reason.startswith("Could also be Galaxy Patrol")
+
+
+def test_the_country_in_the_name_counts():
+    e = engine(dict(id=1, name="Night Desk", year=2001, episodes=TEN, network=UK),
+               dict(id=2, name="Night Desk", year=2005, episodes=TEN, network=US))
+    uk, us = match(e, "Night.Desk.UK.S01E02.mkv"), match(e, "Night.Desk.US.S01E02.mkv")
+    assert (uk.year, us.year) == ("2001", "2005") and sure(uk) and sure(us)
+    assert "the UK version" in uk.reason
+
+
+def test_a_wrong_year_or_a_missing_episode_is_never_sure():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, ended="1980-01-01", episodes=TEN))
+    assert not sure(match(e, "Galaxy.Patrol.2019.S01E02.mkv"))
+    c = match(e, "Galaxy.Patrol.S03E02.mkv")
+    assert not sure(c) and ("no such episode" in c.reason or "has no S03E02" in c.reason)
+
+
+def test_files_of_one_show_are_weighed_together():
+    """Both shows have an episode 3; only one of them has an episode 9."""
+    e = engine(dict(id=1, name="Harbor", year=1999, weight=95, episodes=TEN[:4]),
+               dict(id=2, name="Harbor", year=2015, weight=60, episodes=TEN))
+    files = [Path(f"Harbor.S01E{n:02d}.720p.mkv") for n in range(1, 11)]
+    alone = match(e, str(files[2]))
+    e.plan(files, "tv")
+    together = [e.match(f, "tv") for f in files]
+    assert alone.year == "1999" and not sure(alone)
+    assert {c.year for c in together} == {"2015"} and all(map(sure, together))
+
+
+def test_the_episode_title_decides_between_same_named_shows():
+    other = [(1, n, f"The Long Way {n}") for n in range(1, 11)]
+    e = engine(dict(id=1, name="Harbor", year=1999, episodes=TEN), dict(id=2, name="Harbor", year=2015, episodes=other))
+    c = match(e, "Harbor - S01E04 - The Long Way 4.mkv")
+    assert c.year == "2015" and sure(c) and "Episode title matches" in c.reason
+
+
+def test_another_name_of_the_show_is_known():
+    e = engine(dict(id=1, name="Money Robbery", year=2017, finds="papel", aliases=["La Casa de Papel"], episodes=TEN))
+    c = match(e, "La.Casa.de.Papel.S01E02.1080p.mkv")
+    assert c.title == "Money Robbery" and sure(c)
+
+
+def test_a_year_after_the_episode_is_when_it_aired():
+    long_ago, lately = ([(*x, f"{y}-01-{x[1]:02d}") for x in TEN] for y in (1978, 2004))
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=long_ago),
+               dict(id=2, name="Galaxy Patrol", year=2004, episodes=lately))
+    assert match(e, "Galaxy.Patrol.S01E02.2004.720p.mkv").year == "2004"
+    assert match(e, "Galaxy.Patrol.S01E02.1978.720p.mkv").year == "1978"
+
+
+def test_a_little_known_show_needs_more_than_a_number():
+    e = engine(dict(id=1, name="Gameplay", year=2009, weight=40, episodes=TEN))
+    assert not sure(match(e, "gameplay 01.mkv")) and sure(match(e, "Gameplay.S01E01.mkv"))
+
+
+def test_nothing_found_keeps_the_name_and_asks():
+    c = match(engine(dict(id=1, name="Harbor", year=1999, episodes=TEN)), "Totally.Unknown.S01E02.mkv")
+    assert not sure(c) and c.title == "Totally Unknown" and "Nothing found" in c.reason
+
+
+# ── movies ──
+def test_movies_by_year_and_other_names():
+    e = engine(movies=[("Harbor Lights", 1960, .3), ("Harbor Lights", 2016, .5), ("Parasite", 2019, .9, ["Gisaengchung"])])
+    assert match(e, "Harbor.Lights.1960.1080p.mkv", "movie").year == "1960"
+    c = match(e, "Gisaengchung.2019.1080p.mkv", "movie")
+    assert c.title == "Parasite" and sure(c)
+    assert not sure(match(e, "Harbor.Lights.1080p.mkv", "movie"))        # which one?
+
+
+def test_a_movie_that_almost_has_the_name_is_not_taken():
+    e = engine(movies=[("Some Harbor", 1998, .9), ("Some Harbors", 1998, .05)])
+    c = match(e, "Some.Harbors.1998.DVDRip.mkv", "movie")
+    assert c.title == "Some Harbors" or not sure(c)
+
+
+def test_the_maker_in_front_of_a_title_is_optional():
+    e = engine(movies=[("Ada Brook's Harbor Lights", 2016, .5)])
+    assert sure(match(e, "Harbor.Lights.2016.1080p.mkv", "movie"))
+
+
+def test_a_home_video_with_the_name_of_an_unknown_film_is_asked_about():
+    """There is a film "Graduation Day" (2015). Hardly anyone has it; many have
+    a video of a graduation day in 2015."""
+    e = engine(movies=[("Harbor Trip", 2015, .5), ("Harbor Lights", 2016, .9)], known={"Harbor Lights"})
+    assert not sure(match(e, "Harbor Trip 2015.mp4", "movie"))
+    assert sure(match(e, "Harbor.Trip.2015.1080p.BluRay.mkv", "movie"))
+    assert sure(match(e, "Harbor Lights 2016.mp4", "movie"))
+
+
+def test_the_length_of_the_video_counts(monkeypatch):
+    e = engine(movies=[("Harbor Lights", 2016, .5)], minutes={"Harbor Lights": 120})
+    info = MediaInfo()
+    monkeypatch.setattr(e, "media_info", lambda path: info)
+    info.minutes = 118
+    good = match(e, "Harbor.Lights.2016.mkv", "movie").confidence
+    e._results.clear()
+    info.minutes = 3                                       # a trailer or a sample
+    assert good > core.SURE > match(e, "Harbor.Lights.2016.mkv", "movie").confidence
+
+
+# ── anime ──
+@pytest.fixture
+def anidb(tmp_path, monkeypatch):
+    """AniDB with a show whose three seasons are titles of their own."""
+    lang = 'xml:lang="x-jat" type="main"'
+    titles = "".join(f'<anime aid="{i}"><title {lang}>{n}</title></anime>'
+                     for i, n in enumerate(["Hanafuda", "Hanafuda 2", "Hanafuda Final"], 1))
+    seasons = ('<anime anidbid="1" tvdbid="77" defaulttvdbseason="1"/>'
+               '<anime anidbid="2" tvdbid="77" defaulttvdbseason="2"/>'
+               '<anime anidbid="3" tvdbid="77" defaulttvdbseason="3" episodeoffset="2"/>')
+    for const, xml in (("TITLES_CACHE", f"<animetitles>{titles}</animetitles>"),
+                       ("SEASONS_CACHE", f"<anime-list>{seasons}</anime-list>")):
+        path = tmp_path / f"{const}.xml.gz"
+        path.write_bytes(gzip.compress(xml.encode()))
+        monkeypatch.setattr(core, const, path)
+    return core.AniDBClient()
+
+
+HANAFUDA = dict(id=9, name="Hanafuda", year=2011, genres=["Anime"], externals={"thetvdb": 77},
+                episodes=[(s, n, f"Card {s}-{n}") for s in (1, 2, 3) for n in range(1, 13)])
+
+
+@pytest.mark.parametrize("name, tag", [
+    ("[Group] Hanafuda - 05 [1080p].mkv", "S01E05"),
+    ("[Group] Hanafuda 2 - 05 [1080p].mkv", "S02E05"),              # AniDB's second title is season 2
+    ("[Group] Hanafuda Final - 05 [1080p].mkv", "S03E07"),          # starts at the third episode of season 3
+    ("[Group] Hanafuda - 30 [1080p].mkv", "S03E06"),                # counted from the very first episode
+    ("Hanafuda.S02E03.1080p.mkv", "S02E03")])
+def test_anime_numbers_become_seasons(anidb, name, tag):
+    e = engine(HANAFUDA, anidb=anidb)
+    assert list(e.sort_types([Path(name)])) == ["anime"]
+    c = match(e, name, "anime")
+    assert tag in c.dest_rel and c.title == "Hanafuda" and sure(c)
+
+
+def test_auto_tells_shows_movies_and_anime_apart(anidb):
+    e = engine(HANAFUDA, dict(id=1, name="Harbor", year=1999, episodes=TEN), anidb=anidb,
+               movies=[("Apollo 7", 1995, .8), ("Harbor Lights", 2016, .5)])
+    files = [Path(n) for n in ("Hanafuda (2011) - 05.mkv", "Harbor.S01E03.mkv", "Harbor - Chapter 3.mkv",
+                               "Apollo 7 (1995) [1080p].mkv", "Harbor.Lights.2016.1080p.mkv")]
+    assert e.sort_types(files) == {"anime": files[:1], "tv": files[1:3], "movie": files[3:]}
+    assert list(e.sort_types(files[:1], "tv")) == ["tv"]            # a type that was chosen stays
+
+
+def test_anime_without_a_folder_goes_to_the_tv_shows(anidb):
+    e = engine(HANAFUDA, anidb=anidb, root_tv="/tv")
+    assert list(e.sort_types([Path("Hanafuda - 05.mkv")])) == ["tv"]
+
+
+# ── remembered picks ──
+def test_a_pick_is_remembered_for_the_same_name(tmp_path):
+    shows = [dict(id=1, name="Harbor", year=1999, episodes=TEN), dict(id=2, name="Harbor", year=2015, episodes=TEN)]
+    first = engine(*shows)
+    first.remember(Path("Harbor.S01E01.mkv"), "tv", "Harbor", ("tvmaze", 1))
+    later = engine(*shows)                                          # the next time the app is started
+    c = match(later, "Harbor.S01E07.1080p.mkv")
+    assert c.year == "1999" and sure(c) and c.reason.startswith("You chose this show before")
+    assert not match(later, "Harbor.2015.S01E07.mkv").reason.startswith("You chose")    # another name
+
+
+# ── the databases ──
+def test_tvmaze_is_asked_again_when_it_is_busy(monkeypatch):
+    waits, answers = [], [FakeResponse(429), FakeResponse(429), FakeResponse(200, json=[{"show": {"id": 1, "name": "Harbor"}}])]
+    monkeypatch.setattr(core.time, "sleep", waits.append)
+    client = core.TVMazeClient()
+    client.s = FakeSession({("GET", "https://api.tvmaze.com/search/shows"): lambda **k: answers.pop(0)})
+    assert [t.name for t in client.titles("tv", "harbor")] == ["Harbor"] and len(waits) == 2
+
+
+def test_tmdb_answers_become_titles(monkeypatch):
+    client = core.TMDBClient("key")
+    pages = {"/search/movie": {"results": [{"id": 5, "title": "Parasite", "original_title": "Gisaengchung",
+                                            "release_date": "2019-05-30", "popularity": 80, "genre_ids": [35]}]},
+             "/movie/5": {"id": 5, "title": "Parasite", "release_date": "2019-05-30", "runtime": 133, "imdb_id": "tt1"},
+             "/tv/7": {"id": 7, "name": "Harbor", "season/1": {"episodes": [
+                 {"season_number": 1, "episode_number": 1, "name": "Pilot", "air_date": "2020-01-01"}]}}}
+    monkeypatch.setattr(client, "_get", lambda ep, **p: pages.get(ep))
+    t = client.titles("movie", "gisaengchung")[0]
+    assert (t.name, t.year, t.names, t.selected_id) == ("Parasite", "2019", ["Gisaengchung"], ("tmdb", 5))
+    client.complete(t)
+    assert t.runtime == 133 and t.ids["imdb"] == "tt1"
+    assert client.episode_list(core.Title("tv", "Harbor", ids={"tmdb": 7})) == [
+        {"season": 1, "number": 1, "title": "Pilot", "date": "2020-01-01"}]
+    assert client.titles("tv", "nothing") is None                  # not reached: not the same as "not found"
+
+
+def test_tvdb_answers_become_titles(monkeypatch):
+    client = core.TVDBClient("key", session=FakeSession({
+        ("POST", client_url("/login")): FakeResponse(200, json={"data": {"token": "t"}}),
+        ("GET", client_url("/search")): FakeResponse(200, json={"data": [
+            {"tvdb_id": "77", "name": "花札", "year": "2011", "translations": {"eng": "Hanafuda"},
+             "remote_ids": [{"id": "tt9"}]}]})}))
+    t, = client.titles("tv", "hanafuda")
+    assert (t.name, t.names, t.ids) == ("Hanafuda", ["花札"], {"tvdb": 77, "imdb": "tt9"})
+
+
+def client_url(path):
+    return core.TVDBClient.BASE + path

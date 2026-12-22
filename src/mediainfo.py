@@ -23,6 +23,7 @@ class MediaInfo:
     video_codec: str = ""
     audio_codec: str = ""
     audio_channels: str = ""
+    minutes: float = 0                    # how long the video is; 0 when the file doesn't say
 
     @property
     def resolution(self) -> str:
@@ -142,6 +143,7 @@ def read_media_info(path) -> Optional[MediaInfo]:
 
 # ── Matroska / WebM ─────────────────────────────────────────────────────────
 _SEGMENT, _SEEKHEAD, _TRACKS, _CLUSTER = 0x18538067, 0x114D9B74, 0x1654AE6B, 0x1F43B675
+_INFO = 0x1549A966
 
 
 def _vint(read, keep_marker):
@@ -205,14 +207,20 @@ def _read_mkv(f, file_size):
         f.seek(size, io.SEEK_CUR)
     seg_start = f.tell()
     seg_end = file_size if size is None else min(file_size, seg_start + size)
-    tracks_at = None
+    tracks_at, minutes = None, 0
+
+    def tracks(data):
+        info = _mkv_tracks(data)
+        if info:
+            info.minutes = minutes
+        return info
     pos = seg_start
     while pos < seg_end:
         f.seek(pos)
         eid, size = _element(f.read)
         data_start = f.tell()
         if eid == _TRACKS and size is not None:
-            return _mkv_tracks(f.read(min(size, _MAX_HEADER)))
+            return tracks(f.read(min(size, _MAX_HEADER)))
         if eid == _SEEKHEAD and size is not None:
             for cid, seek in _children(f.read(min(size, 1 << 20))):
                 if cid != 0x4DBB:
@@ -220,6 +228,8 @@ def _read_mkv(f, file_size):
                 fields = dict(_children(seek))
                 if _uint(fields.get(0x53AB, b"")) == _TRACKS and 0x53AC in fields:
                     tracks_at = seg_start + _uint(fields[0x53AC])
+        if eid == _INFO and size is not None:
+            minutes = _mkv_minutes(f.read(min(size, _MAX_HEADER)))
         if eid == _CLUSTER or size is None:          # the video data starts here
             break
         pos = data_start + size
@@ -227,8 +237,16 @@ def _read_mkv(f, file_size):
         f.seek(tracks_at)
         eid, size = _element(f.read)
         if eid == _TRACKS and size is not None:
-            return _mkv_tracks(f.read(min(size, _MAX_HEADER)))
+            return tracks(f.read(min(size, _MAX_HEADER)))
     return None
+
+
+def _mkv_minutes(data: bytes) -> float:
+    fields = dict(_children(data))
+    raw, scale = fields.get(0x4489, b""), _uint(fields.get(0x2AD7B1, b"")) or 1_000_000
+    if len(raw) not in (4, 8):
+        return 0
+    return struct.unpack(">f" if len(raw) == 4 else ">d", raw)[0] * scale / 60e9
 
 
 def _mkv_tracks(data: bytes):
@@ -401,6 +419,10 @@ def _mp4_moov(moov: bytes):
     info = MediaInfo()
     have_video = have_audio = False
     for kind, s, e in _boxes(moov):
+        if kind == b"mvhd" and e - s >= 20:
+            wide = moov[s] == 1 and e - s >= 32
+            scale, length = struct.unpack_from(">IQ" if wide else ">II", moov, s + (20 if wide else 12))
+            info.minutes = length / scale / 60 if scale else 0
         if kind != b"trak":
             continue
         tkhd = _find(moov, s, e, b"tkhd")
@@ -486,6 +508,9 @@ def _avi_header(hdrl: bytes):
     info = MediaInfo()
     have_video = have_audio = False
     for kind, s, e in _avi_chunks(hdrl):
+        if kind == b"avih" and e - s >= 20:
+            per_frame, frames = struct.unpack_from("<I12xI", hdrl, s)
+            info.minutes = per_frame * frames / 60e6
         if kind != b"LIST" or hdrl[s:s + 4] != b"strl":
             continue
         stream_type, fmt = b"", None
