@@ -90,6 +90,16 @@ jobs:
           --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz
           --distpath ../dist main.py
 
+      # Fix Subtitle Timing needs these; without them it would only fail when used
+      - name: Check the video player is in the exe
+        shell: pwsh
+        run: |
+          $parts = (pyi-archive_viewer -l -b dist/PathRenamer.exe | Out-String)
+          foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy") {
+            if ($parts -notmatch $part) { throw "$part is missing from PathRenamer.exe" }
+          }
+          "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
+
       - name: Build installer
         shell: pwsh
         run: |

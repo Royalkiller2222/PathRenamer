@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.9.0
+
+- Fix Subtitle Timing (Tools, or right-click a video): a built-in player that
+  shows the video with its subtitles. "Fix Automatically" listens for where
+  people talk and finds the timing that fits, also for subtitles made for
+  another frame rate; when the match isn't clear it changes nothing. Or move
+  them by hand. Saving only rewrites the times, and Undo puts the old file
+  back. Works with .srt, .ass, .ssa, .vtt and .smi. Free. Not in the Docker
+  version (it needs a window).
+- The app is bigger, because it now contains a video player.
+- Files whose name says nothing ("3f2a9c7e5b1d.mkv") are looked up by their
+  OpenSubtitles fingerprint: which movie or episode subtitles were made for
+  this exact file. The file's length has to fit, most of the subtitles have to
+  agree, and the match always says "Check". Only when the name finds nothing;
+  it can be turned off under Settings → API Keys.
+- Files in one folder whose names say nothing are asked about one title at a
+  time, not all in one question.
+
 ## 1.8.0
 
 - New matching (`src/matching.py`). Every database that is turned on is asked,

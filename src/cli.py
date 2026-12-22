@@ -29,8 +29,8 @@ from pathlib import Path  # noqa: E402
 
 import core              # noqa: E402
 import updates           # noqa: E402
-from core import (APP_VERSION, BUY_URL, DEFAULTS, HISTORY_PATH, LICENSE_KEYS, OPENSUBTITLES_APP_KEY,  # noqa: E402
-                  RENAME_ACTIONS, SUB_EXT, SURE, VIDEO_EXT, License, OpenSubtitlesClient, OpenSubtitlesError,
+from core import (APP_VERSION, BUY_URL, DEFAULTS, HISTORY_PATH, LICENSE_KEYS,  # noqa: E402
+                  RENAME_ACTIONS, SUB_EXT, SURE, VIDEO_EXT, License, OpenSubtitlesError,
                   RenameHistory, Renamer, cfg_load, cfg_save, describe_batch,
                   fetch_subtitles, make_engine, match_by_type, parse_languages, place_groups, protect,
                   rename_groups, run_after_rename, scan_folder, server_from_config, unprotect)
@@ -198,9 +198,7 @@ def place(renamer, cfg, lic, kind, dst, cands, action, cleanup_root=None, source
 
 
 def subtitle_client(cfg):
-    key = (cfg.get("opensubtitles_api_key") or "").strip() or OPENSUBTITLES_APP_KEY
-    return OpenSubtitlesClient(key, cfg.get("opensubtitles_username", ""),
-                               unprotect(cfg.get("opensubtitles_password", "")), APP_VERSION)
+    return core.opensubtitles_from_config(cfg)
 
 
 def after(cfg, lic, renamer, result, cands, kind, stamp=False):

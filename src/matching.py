@@ -561,7 +561,7 @@ class Matcher:
             answered = True
             for place, t in enumerate(hits):
                 t.found = {source.name: (place, len(hits))}
-                same = next((o for o in out if _same(o, t, by_name=source.name not in o.found)), None)
+                same = next((o for o in out if same_title(o, t, by_name=source.name not in o.found)), None)
                 if same:
                     same.merge(t)
                 else:
@@ -590,7 +590,7 @@ class Matcher:
             hits, ok = self.search(kind, text, last_resort)
             answered = answered or ok
             for t in hits:
-                same = next((o for o in out if o is t or _same(o, t)), None)
+                same = next((o for o in out if o is t or same_title(o, t)), None)
                 if same is None:
                     out.append(t)
                 elif same is not t:
@@ -710,7 +710,7 @@ class Matcher:
         elif other:
             s.add(EPISODE_TITLE_OTHER)
 
-    def _runtime(self, clues: Clues, s: Scored):
+    def runtime(self, clues: Clues, s: Scored):
         lengths = sorted(f.minutes for f in clues.files if f.minutes)
         if not lengths:
             return
@@ -757,7 +757,7 @@ class Matcher:
         for s in near:
             if clues.kind != "movie":
                 self._with_episodes(clues, s)
-            self._runtime(clues, s)
+            self.runtime(clues, s)
         near.sort(key=lambda s: -s.score)
         if near and clues.kind == "movie" and not clues.release:
             best = near[0]                     # "Graduation Day 2015.mp4": there is such a film, but who has it?
@@ -780,7 +780,7 @@ class Matcher:
         return Result(ranked, math.exp(none) / total, answered)
 
 
-def _same(a: Title, b: Title, by_name=True) -> bool:
+def same_title(a: Title, b: Title, by_name=True) -> bool:
     """The same show or movie from two databases?"""
     shared = [k for k in a.ids if k in b.ids]
     if shared:

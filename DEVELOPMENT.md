@@ -21,7 +21,9 @@ The Python source is in [`src/`](src/):
 | `src/watchfolder.py` | The window's watch folder (runs watchscan in a thread) |
 | `src/mediaservers.py` | Jellyfin, Emby and Kodi scans; matching files to library folders |
 | `src/plex.py` | Plex scans and Sign in with Plex |
-| `src/opensubs.py` | OpenSubtitles.com search and download |
+| `src/opensubs.py` | OpenSubtitles.com search and download, and which movie or episode a file is by its fingerprint |
+| `src/subtiming.py` | Reads subtitle files, moves their times, and finds the timing that fits a video's sound (no Qt) |
+| `src/player.py` | The Fix Subtitle Timing window: plays the video, reads its sound |
 | `src/automation.py` | After-rename jobs: subtitles, then the media server scan |
 | `src/licensing.py` | Free / Pro: trial, Polar license keys, the sealed license state |
 | `src/secret.py` | Encrypts tokens and passwords in config.json (Windows DPAPI) |
@@ -126,6 +128,28 @@ and season each one is comes from the community's
 [Anime-Lists](https://github.com/Anime-Lists/anime-lists), downloaded once a
 week like AniDB's titles.
 
+When a name leads nowhere, `MatchEngine.by_fingerprint` asks OpenSubtitles which
+movie or episode subtitles were made for this exact file (`moviehash`). Uploads
+can be mislabeled, so this is capped at `FINGERPRINT` (80%): always "Check". It
+is not part of the benchmark, which has names but no video files.
+
+### How subtitle timing works
+
+The method is [ffsubsync](https://github.com/smacke/ffsubsync)'s, without the
+package: it needs a separate ffmpeg, and Qt Multimedia already contains one.
+`SoundReader` (player.py) reads the video's sound, `SpeechFinder` marks where
+people talk (webrtcvad, 100 looks a second), and `find_timing` slides the
+subtitle's lines along that at seven speeds (frame rate mix-ups) with an FFT.
+Changes slower than 15 seconds are filtered out first, or loud scenes would
+count for more than the talking. `Timing.clear` says how far the best place
+stands out; under `CLEAR` nothing is moved.
+
+- Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
+- numpy and webrtcvad are only imported when needed. The Docker version
+  doesn't have them, so core.py must not import them.
+- The subtitle's old version is kept in `subtitle originals` in the settings
+  folder for as long as the change is in the rename history.
+
 ### The matching benchmark
 
 ```
@@ -189,7 +213,7 @@ Actions**:
 | --- | --- | --- |
 | `POLAR_ORGANIZATION_ID` | Variable | Your Polar organization ID. Setting it switches licensing on. |
 | `POLAR_PORTAL_URL` | Variable | Your Polar customer portal link (Manage My License). |
-| `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key. Without it, users enter their own. |
+| `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key, for subtitles and for finding files by their fingerprint. Without it, users enter their own. |
 | `TVDB_API_KEY` | Secret | The app's TheTVDB API key, for DVD, streaming and absolute orders. Without it, users can enter their own (Settings → API Keys); otherwise those orders come from TVmaze. |
 
 To start selling Pro:
@@ -223,4 +247,4 @@ Actions**. The site is then at https://royalkiller2222.github.io/PathRenamer/.
 
 ## License
 
-GPL-3.0 (see `LICENSE`). PyQt6 is itself GPL-3.0 (or a paid Riverbank license), so any build that ships PyQt6 must stay GPL-compatible. guessit (LGPL-3.0), rapidfuzz (MIT) and requests (Apache-2.0) are compatible. Moving to a closed license would mean buying a PyQt6 commercial license or switching to PySide6 (LGPL).
+GPL-3.0 (see `LICENSE`). PyQt6 is itself GPL-3.0 (or a paid Riverbank license), so any build that ships PyQt6 must stay GPL-compatible. guessit (LGPL-3.0), rapidfuzz (MIT), requests (Apache-2.0), numpy (BSD), webrtcvad (MIT) and the FFmpeg inside Qt Multimedia (LGPL-2.1) are compatible. Moving to a closed license would mean buying a PyQt6 commercial license or switching to PySide6 (LGPL).

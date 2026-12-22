@@ -44,7 +44,8 @@ class RenameHistory:
     # ── batches ──────────────────────────────────────────────────────
     def add(self, ops, dest_root="", source="manual"):
         """ops: [(src, dst, method)] for files that were placed; method is the
-        way that file was placed ("move", "copy" or "hardlink")."""
+        way that file was placed ("move", "copy" or "hardlink"). A subtitle that
+        got new times is "timing": src is the kept original, dst the subtitle."""
         batch = {
             "id": uuid.uuid4().hex[:12],
             "time": time.time(),
@@ -91,6 +92,8 @@ class RenameHistory:
 def describe(batch):
     """'3 files moved to D:/Plex/Movies' for lists."""
     n = len(batch["ops"])
+    if all(op.get("method") == "timing" for op in batch["ops"]):
+        return f"New timing for {', '.join(Path(op['dst']).name for op in batch['ops'])}"
     methods = {op.get("method", "move") for op in batch["ops"]}
     methods.discard("download")                    # downloaded subtitles ride along
     verb = {"move": "moved", "copy": "copied", "hardlink": "hard-linked"}
