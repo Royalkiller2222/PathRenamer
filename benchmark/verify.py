@@ -79,10 +79,32 @@ def tv(store, names, years, where, title):
             "says": f"{label} S{o[0][0]:02d}" + "".join(f"E{e:02d}" for _, e in o)}, ""
 
 
+def also_cinemeta(store, answer, eps):
+    """Cinemeta's English name for the show, and its number for the same
+    episode (by air date), when TVMaze numbers the seasons by year."""
+    imdb = answer["ids"].get("imdb")
+    meta = (store.get(f"{CINEMETA}/meta/series/{imdb}.json").json() or {}).get("meta") if imdb else None
+    if not meta:
+        return []
+    if meta.get("name") and meta["name"] not in answer["titles"]:
+        answer["titles"].append(meta["name"])
+    year = str(meta.get("releaseInfo") or "")[:4]
+    if year and year not in answer["years"]:
+        answer["years"].append(year)
+    if answer.get("season", 0) < 1900 or len(answer["episodes"]) != 1:
+        return []
+    aired = next(e.get("airdate") for e in eps if (e["season"], e["number"]) == (answer["season"], answer["episodes"][0]))
+    same = [v for v in meta.get("videos") or [] if str(v.get("released") or "")[:10] == aired and v.get("season")]
+    if len(same) != 1:
+        return []
+    s, e = same[0]["season"], same[0].get("episode") or same[0].get("number")
+    return [{**answer, "season": s, "episodes": [e], "says": f"{answer['titles'][0]} S{s:02d}E{e:02d}"}]
+
+
 def movie(store, names, years):
     seen = []
     for name in names:
-        for m in (store.get(f"{CINEMETA}/catalog/movie/top/search={quote(name)}.json").json() or {}).get("metas") or []:
+        for m in (store.get(f"{CINEMETA}/catalog/movie/top/search={quote(name.replace("/", " "))}.json").json() or {}).get("metas") or []:
             year = str(m.get("releaseInfo") or "")[:4]
             seen.append(f"{m.get('name')} ({year})")
             if plain(m.get("name")) == plain(name) and year in years:
@@ -119,6 +141,9 @@ def main(files):
                     a, why = tv(store, names, years, where or "", title) if kind == "tv" else movie(store, names, years)
                     if a:
                         answers.append(a)
+                        if kind == "tv":
+                            answers += also_cinemeta(store, a, store.get(
+                                f"{TVMAZE}/shows/{a['ids']['tvmaze']}/episodes").json())
                     else:
                         bad.append((line, why))
                 if not answers and claim != "review":

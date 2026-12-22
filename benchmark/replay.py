@@ -13,8 +13,9 @@ SAVED = HERE / "responses"
 SECRET_PARAMS = {"api_key", "apikey", "pin", "token"}
 # Long texts and pictures that no matching uses: left out to keep the files small
 BULK = {"summary", "image", "schedule", "_links", "poster", "background", "logo", "description", "overview",
-        "videos", "trailers", "trailerStreams", "links", "behaviorHints", "cast", "director", "writer",
-        "backdrop_path", "poster_path", "still_path", "crew", "guest_stars", "slug", "app_extras", "awards"}
+        "trailers", "trailerStreams", "links", "behaviorHints", "cast", "director", "writer",
+        "backdrop_path", "poster_path", "still_path", "crew", "guest_stars", "slug", "app_extras", "awards", "thumbnail",
+        "rating", "dvdRelease", "firstAired"}
 KEEP_LINKS = ("alternateepisodes",)      # here the links say which episode is meant
 PAUSE = {"api.tvmaze.com": 0.52}         # TVMaze allows 20 questions per 10 seconds
 

@@ -74,7 +74,8 @@ def run(cases, store, chosen="auto", cfg=None):
         packs[c["pack"]].append(c)
     with tempfile.TemporaryDirectory(prefix="pathrenamer-files-") as tmp:
         for i, group in enumerate(packs.values()):
-            root, paths = Path(tmp) / str(i) / "Incoming", {}
+            # (the number is kept three folders up, where the app doesn't look for clues)
+            root, paths = Path(tmp) / str(i) / "Downloads" / "Incoming", {}
             for c in group:
                 p = root / c["path"]
                 p.parent.mkdir(parents=True, exist_ok=True)
