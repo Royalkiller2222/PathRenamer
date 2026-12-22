@@ -14,9 +14,10 @@ SECRET_PARAMS = {"api_key", "apikey", "pin", "token"}
 # Long texts and pictures that no matching uses: left out to keep the files small
 BULK = {"summary", "image", "schedule", "_links", "poster", "background", "logo", "description", "overview",
         "trailers", "trailerStreams", "links", "behaviorHints", "cast", "director", "writer",
-        "backdrop_path", "poster_path", "still_path", "crew", "guest_stars", "slug", "app_extras", "awards", "thumbnail",
+        "backdrop_path", "poster_path", "still_path", "crew", "guest_stars", "slug", "app_extras", "thumbnail",
         "rating", "dvdRelease", "firstAired"}
 KEEP_LINKS = ("alternateepisodes",)      # here the links say which episode is meant
+UNREACHABLE = {"api.anidb.net:9001"}      # not reachable from where the answers were recorded: tested as "down"
 PAUSE = {"api.tvmaze.com": 0.52}         # TVMaze allows 20 questions per 10 seconds
 
 
@@ -70,10 +71,14 @@ class Store:
             with self.lock:
                 self.data[host][key] = saved
                 self.changed.add(host)
+                if self.asked % 200 == 0:             # a long recording that is stopped keeps what it has
+                    self.save()
         return Answer(*saved)
 
     def _ask(self, host, url, params, headers, timeout):
         import requests
+        if host in UNREACHABLE:
+            return [503, ""]
         for attempt in range(6):
             with self.lock:
                 wait = self.last.get(host, 0) + PAUSE.get(host, 0.05) - time.time()

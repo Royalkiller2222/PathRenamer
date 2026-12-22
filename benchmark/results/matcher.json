@@ -1,0 +1,77 @@
+{
+ "practice": {
+  "files": 658,
+  "matchable": 563,
+  "correct": 536,
+  "wrong": 0,
+  "review": 27,
+  "traps": 95,
+  "traps_asked": 95,
+  "traps_wrong": 0,
+  "wrong_confident": 0,
+  "wrong_pct": 0.0,
+  "correct_pct": 95.2,
+  "categories": {
+   "tv": {
+    "right": 88,
+    "asked": 3
+   },
+   "same-name-tv": {
+    "right": 67,
+    "asked": 1
+   },
+   "movie": {
+    "right": 102,
+    "asked": 6
+   },
+   "remake-movie": {
+    "right": 71
+   },
+   "foreign": {
+    "right": 49,
+    "asked": 7
+   },
+   "anime": {
+    "right": 81,
+    "asked": 2
+   },
+   "anime-movie": {
+    "asked": 2,
+    "right": 13
+   },
+   "messy": {
+    "right": 29,
+    "asked": 5
+   },
+   "wrong-numbers": {
+    "right": 20
+   },
+   "should-not-match": {
+    "right": 66
+   },
+   "folders": {
+    "right": 35
+   },
+   "multi-episode": {
+    "right": 4
+   },
+   "by-title": {
+    "right": 6,
+    "asked": 1
+   }
+  }
+ },
+ "heldout": {
+  "files": 161,
+  "matchable": 149,
+  "correct": 132,
+  "wrong": 1,
+  "review": 16,
+  "traps": 12,
+  "traps_asked": 12,
+  "traps_wrong": 0,
+  "wrong_confident": 1,
+  "wrong_pct": 0.6,
+  "correct_pct": 88.6
+ }
+}

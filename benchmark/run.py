@@ -17,7 +17,7 @@ import core                                              # noqa: E402
 from replay import Recorder, Store                       # noqa: E402
 
 logging.disable(logging.CRITICAL)
-SURE = 0.85                    # the app shows "Ready" from here, and the command line renames without asking
+SURE = getattr(core, "SURE", 0.85)       # the app shows "Ready" from here, and the command line renames without asking
 
 
 def plain(text):
@@ -37,10 +37,9 @@ def engine(store, cfg=None):
             params = getattr(client.s, "params", {})
             client.s = Recorder(store)
             client.s.params = dict(params or {})
-    titles = HERE / "responses" / "anidb-titles.xml.gz"
-    if titles.exists():                                  # AniDB's list of titles is one file
-        core.TITLES_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        core.TITLES_CACHE.write_bytes(titles.read_bytes())
+    core.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    for name, cache in (("anidb-titles.xml.gz", core.TITLES_CACHE), ("anime-seasons.xml.gz", core.SEASONS_CACHE)):
+        cache.write_bytes((HERE / "responses" / name).read_bytes())       # two lists the app downloads once a week
     core.requests = _Requests(store)                     # AniDB's client asks without a session
     return e
 
@@ -81,10 +80,7 @@ def run(cases, store, chosen="auto", cfg=None):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.touch()
                 paths[p] = c
-            kinds = defaultdict(list)
-            for p in paths:
-                kinds[core.detect_media_type(p, chosen)].append(p)
-            for kind, files in kinds.items():
+            for kind, files in e.sort_types(list(paths), chosen).items():
                 for cand in core.match_files(files, e, kind, str(Path(tmp) / "library")):
                     case = paths[cand.source]
                     if cand.error or cand.confidence < SURE:

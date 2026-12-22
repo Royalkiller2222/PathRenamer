@@ -5,7 +5,8 @@ under that name and year, the episode must exist, and its title must be the
 one claimed. PathRenamer's own matching is not used. Claims that can't be
 confirmed are listed and left out.
 
-    python benchmark/verify.py claims.txt"""
+    python benchmark/verify.py claims.txt
+    python benchmark/verify.py --add claims.txt   # more practice cases; the held-out set stays as it is"""
 import hashlib, json, re, sys
 from collections import defaultdict
 from pathlib import Path
@@ -120,6 +121,8 @@ def split_of(group):
 
 
 def main(files):
+    add = "--add" in files
+    files = [f for f in files if f != "--add"]
     store, cases, bad, category = Store("record"), [], [], ""
     try:
         for f in files:
@@ -160,11 +163,13 @@ def main(files):
         c["split"] = side.setdefault(c["pack"], split_of(c["group"]))
     (HERE / "cases").mkdir(exist_ok=True)
     counts = defaultdict(int)
-    for name in ("practice", "heldout"):
-        rows = [{k: v for k, v in c.items() if k not in ("split", "group")} for c in cases if c["split"] == name]
+    known = {json.loads(x)["path"] for x in (HERE / "cases" / "practice.jsonl").read_text("utf-8").splitlines()} if add else set()
+    for name in ("practice",) if add else ("practice", "heldout"):
+        rows = [{k: v for k, v in c.items() if k not in ("split", "group")} for c in cases if c["split"] == name
+                and c["path"] not in known]
         counts[name] = len(rows)
-        (HERE / "cases" / f"{name}.jsonl").write_text(
-            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8")
+        with open(HERE / "cases" / f"{name}.jsonl", "a" if add else "w", encoding="utf-8") as out:
+            out.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     for line, why in bad:
         print(f"NOT CONFIRMED {line}\n    {why[:420]}")
     print(f"\n{len(cases)} checked cases ({counts['practice']} practice, {counts['heldout']} held out), "

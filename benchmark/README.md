@@ -23,6 +23,8 @@ Some files have no right answer (home videos, made-up shows, episodes that don't
 
 - File names: real releases from the test suites of guessit, PTT, parse-torrent-name, go-ptn, scene-release-parser (MIT) and anitomy (MPL-2.0), plus hand-written ones for remakes, same-name shows, foreign titles, folders and home videos.
 - Right answers: `verify.py` checks each one against TVMaze (episodes) or Cinemeta (movies): the title and year must exist, the episode must exist, and its title must match when the claim gives one. It never uses PathRenamer's own matching.
-- `responses/`: the databases' real answers. Descriptions, pictures and cast lists are left out to save space. API keys are never saved.
+- `responses/`: the databases' real answers. Descriptions, pictures and cast lists are left out to save space. API keys are never saved. `anime-seasons.xml.gz` is the ids and season numbers from [Anime-Lists](https://github.com/Anime-Lists/anime-lists): which show and season each AniDB title is.
+
+More practice files: write claims like the ones `verify.py` reads (`Name.S01E02.mkv => tv Name (2010) S01E02`, or `=> review` for a file with no right answer) and run `python benchmark/verify.py --add claims.txt`. Shows that belong to the held-out set are skipped, so that set never changes.
 
 When matching asks a database something new, `run.py` says "NOT VALID". Run it once with `--record` (needs internet).
