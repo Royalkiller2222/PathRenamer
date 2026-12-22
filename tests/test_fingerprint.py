@@ -93,6 +93,14 @@ def test_most_subtitles_must_agree(library):
     assert ask(library.video("e.mkv")) is None
 
 
+def test_a_real_answer_with_five_titles_for_one_file(library):
+    """What OpenSubtitles really has for the fingerprint 8e245d9679d31e12."""
+    answer = [episode(1, 2, "Vikings", 2306299), episode(2, 5, "Futurama", 149460), movie("Island", 2004, 449986, None),
+              *[movie("Breakin'", 1984, 86998, 15259)] * 4, *[movie("The Sea Inside", 2004, 369702, 1913)] * 2,
+              *[movie("Breakin' 2: Electric Boogaloo", 1984, 86999, 17464)] * 2]
+    assert library.client.identify(library.video("a.mkv", *answer)) is None
+
+
 def test_files_without_a_real_fingerprint_are_not_looked_up(library):
     small, empty = library.folder / "small.mkv", library.folder / "downloading.mkv"
     library.folder.mkdir()

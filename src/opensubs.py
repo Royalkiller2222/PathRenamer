@@ -109,7 +109,7 @@ def _number(value) -> Optional[int]:
 
 
 class OpenSubtitlesClient:
-    PAUSE = 0.25                   # seconds between two fingerprint lookups
+    PAUSE = 0.25                   # seconds between two fingerprint lookups (the site allows 5 a second)
 
     def __init__(self, api_key, username="", password="", app_version="1.0", session=None,
                  base_url=API_URL, timeout=20.0):
