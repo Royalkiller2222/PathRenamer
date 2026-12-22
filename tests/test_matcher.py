@@ -155,6 +155,13 @@ def test_a_home_video_with_the_name_of_an_unknown_film_is_asked_about():
     assert sure(match(e, "Harbor Lights 2016.mp4", "movie"))
 
 
+def test_without_a_movie_database_the_name_is_enough():
+    """The user turned them off; TVmaze is still on, but knows no movies."""
+    e = engine(dict(id=1, name="Harbor", year=1999, episodes=TEN))
+    c = match(e, "Heat.1995.1080p.BluRay.x264.mkv", "movie")
+    assert sure(c) and c.dest_rel == "Heat (1995)/Heat (1995) 1080p H.264.mkv" and "no movie database" in c.reason
+
+
 def test_the_length_of_the_video_counts(monkeypatch):
     e = engine(movies=[("Harbor Lights", 2016, .5)], minutes={"Harbor Lights": 120})
     info = MediaInfo()

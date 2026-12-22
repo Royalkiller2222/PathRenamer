@@ -535,11 +535,16 @@ class Matcher:
     episode_list(title) -> [{"season", "number", "title", "date"}],
     aliases(title) -> [other names], other_names(text) -> [names of the same
     thing], part(text, title) -> the Part of the show a name stands for, and
-    complete(title), which fills in the running time."""
+    complete(title), which fills in the running time and how well known a film
+    is. kinds = ("tv",) says that it isn't a movie database."""
 
     def __init__(self, sources):
         self.sources = [s for s in sources if s is not None and hasattr(s, "titles")]
         self._searches = {}
+
+    def covers(self, kind) -> bool:
+        """Is a database for movies (or for shows) turned on?"""
+        return any(("movie" if kind == "movie" else "tv") in getattr(s, "kinds", ("tv", "movie")) for s in self.sources)
 
     # ── candidates ──
     def search(self, kind, text, last_resort=False) -> Tuple[List[Title], bool]:

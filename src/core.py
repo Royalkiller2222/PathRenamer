@@ -922,6 +922,7 @@ def _last_number(text):
 
 class TVMazeClient:
     name = "tvmaze"
+    kinds = ("tv",)
     def __init__(self):
         self.s = requests.Session()
         self._cache = {}             # answers already fetched (a season pack asks the same things)
@@ -1060,6 +1061,7 @@ class TVDBClient:
     key (and, for some keys, a subscriber PIN)."""
     BASE = "https://api4.thetvdb.com/v4"
     name = "tvdb"
+    kinds = ("tv",)
     ORDERS = {"dvd": ("dvd",), "streaming": ("alternate", "regional"), "absolute": ("absolute",)}
 
     def __init__(self, api_key, pin="", session=None, timeout=15):
@@ -1239,6 +1241,7 @@ class AniDBClient:
     """AniDB's list of every anime's names in every language, downloaded once
     a week, and which show and season each of them is."""
     name = "anidb"
+    kinds = ("tv",)
     last_resort = True               # asked for shows only when the others know nothing
     def __init__(self):
         self._names, self._ids, self._episodes = None, {}, {}      # id -> names; bare name -> ids
@@ -1764,7 +1767,7 @@ class MatchEngine:
                 reason = f"You chose this {what}" + (" before" if known else "")
                 if media_type != "movie":
                     episode = self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
-            elif self.matcher.sources:
+            elif self.matcher.covers(media_type):
                 r, place = self.result(path, media_type)
                 reason, others = r.reason(), self._best_matches(r, 6)
                 chance = r.best.chance if r.best else 0.0
@@ -1773,9 +1776,9 @@ class MatchEngine:
                     if media_type != "movie":
                         episode = (self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
                                    if chosen_numbers else (r.best.files or [None] * (place + 1))[place])
-            else:                                     # every database is turned off: the name is all there is
+            else:                          # every database for this is turned off: the name is all there is
                 chance = (0.9 if guess.year else 0.6) if media_type == "movie" else 0.5
-                reason = "From the name only: no database is turned on"
+                reason = f"From the name only: no {'movie ' if media_type == 'movie' else ''}database is turned on"
             if media_type == "movie":
                 cand = self._movie(path, found, title, guess, tags, chance, reason, detect_edition(path.stem, raw))
             else:
