@@ -62,6 +62,8 @@ class Store:
 
     def get(self, url, params=None, headers=None, timeout=20, real=None):
         host, key = urlsplit(url).netloc, key_of(url, params)
+        if host in UNREACHABLE:
+            return Answer(503, "")
         saved = self.data.setdefault(host, {}).get(key)
         if saved is None:
             if self.mode != "record":
@@ -77,8 +79,6 @@ class Store:
 
     def _ask(self, host, url, params, headers, timeout):
         import requests
-        if host in UNREACHABLE:
-            return [503, ""]
         for attempt in range(6):
             with self.lock:
                 wait = self.last.get(host, 0) + PAUSE.get(host, 0.05) - time.time()
