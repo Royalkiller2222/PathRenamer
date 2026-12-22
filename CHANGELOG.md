@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0
+
+- Files whose name says nothing ("3f2a9c7e5b1d.mkv") are looked up by their
+  OpenSubtitles fingerprint: which movie or episode subtitles were made for
+  this exact file. The file's length has to fit, most of the subtitles have to
+  agree, and the match always says "Check". Only when the name finds nothing;
+  it can be turned off under Settings → API Keys.
+- Files in one folder whose names say nothing are asked about one title at a
+  time, not all in one question.
+
 ## 1.8.0
 
 - New matching (`src/matching.py`). Every database that is turned on is asked,
@@ -27,11 +37,6 @@
 - Auto also compares the best show with the best movie when a name could be
   either ("Apollo 13", "Toradora! (2008) - 01").
 - Fansub names that are all brackets are read with signs between them.
-- Files whose name says nothing ("3f2a9c7e5b1d.mkv") are looked up by their
-  OpenSubtitles fingerprint: which movie or episode subtitles were made for
-  this exact file. The file's length has to fit, most of the subtitles have to
-  agree, and the match always says "Check". Only when the name finds nothing;
-  it can be turned off under Settings → API Keys.
 - A benchmark of 819 checked file names (`benchmark/`) that runs offline. On the
   161 nobody tuned for, wrong but confident went from 45 to 1 and correct from
   96 to 132.

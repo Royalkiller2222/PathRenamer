@@ -1,10 +1,8 @@
-PathRenamer 1.8.0 is much better at working out which show or movie a file is, and it asks instead of guessing.
+PathRenamer 1.9.0 can work out files whose name says nothing, like `3f2a9c7e5b1d.mkv`.
 
-- **Smarter matching**: PathRenamer now compares the title (in any language), the year, the country, whether the episode really exists, the episode's title and the video's length. When it isn't sure, the file is marked **Check** and nothing is renamed without you.
-- **Preview asks which show it is**, every time, with its best guess first: press Enter to take it, pick another one, or search. Not sure? Let PathRenamer decide.
-- **Fix a whole show with one click**: right-click any file → **Wrong Show? Change All Files To**. PathRenamer remembers your pick for the next episodes.
-- **Every match says why**, in a few words: "Title matches, year 2005 matches, the episode exists".
-- **Files whose name says nothing** (`3f2a9c7e5b1d.mkv`) can now be found by their fingerprint, when someone made subtitles for that exact file. These always say **Check**.
-- **Auto recognizes anime** and turns numbers like "- 63" into the right season and episode.
+- **Found by their fingerprint**: when a name finds nothing, PathRenamer asks OpenSubtitles which movie or episode subtitles were made for that exact file. It works when someone has uploaded subtitles for the file.
+- **Never renamed without you**: people sometimes upload subtitles for the wrong video, so these files always say **Check**.
+- **Private**: only a number made from the file is sent, not its name. You can turn it off under Settings → API Keys.
+- **One question per title**: files without real names in one folder are no longer asked about all at once.
 
-Install with **PathRenamer-Setup-1.8.0.exe**, or click **Update to 1.8.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.
+Install with **PathRenamer-Setup-1.9.0.exe**, or click **Update to 1.9.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.
