@@ -3,7 +3,7 @@ reading release names, looking titles up, building Plex names and
 renaming with undo. The Windows app (main.py) and the command line /
 Docker version (cli.py) both use it."""
 import sys, os, json, re, shutil, gzip, time, xml.etree.ElementTree as ET, logging, traceback, html, functools
-import dataclasses, math
+import dataclasses, hashlib, math
 from collections import Counter
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -77,6 +77,7 @@ sys.excepthook = _global_except_hook
 
 
 import errno
+import tempfile
 import threading
 import uuid
 import requests
@@ -90,6 +91,7 @@ from licensing import (License, PRO_FEATURES, STATE_KEYS as LICENSE_KEYS,
                        BUY_URL, MANAGE_URL)
 licensing.DATA_DIR = _APP_DIR            # the license state's signing key lives with the settings
 from opensubs import OpenSubtitlesClient, OpenSubtitlesError, parse_languages
+from subtiming import write_atomic
 from plex import PlexClient, PlexSignIn
 from mediaservers import (SERVER_KINDS, VIDEO_LIBRARY_TYPES, JellyfinClient, KodiClient, MediaServerError,
                           server_from_config)
@@ -422,6 +424,19 @@ def find_subtitle_siblings(video):
     log.debug(f"Total subs found for {video.name}: {len(subs)}")
     return subs
 
+def find_video_of(subtitle):
+    """The video a subtitle belongs to (see find_subtitle_siblings), or None."""
+    folder = subtitle.parent
+    for _ in range(3):                       # beside it, above Subs, above Subs/<episode>
+        for name in _list_dir(folder)[0]:
+            stem, ext = _split_name(name)
+            if ext in VIDEO_EXT and not _SAMPLE_FILE.search(stem) and subtitle in find_subtitle_siblings(folder / name):
+                return folder / name
+        if not {folder.name.lower(), folder.parent.name.lower()} & SUBTITLE_DIR_NAMES:
+            return None
+        folder = folder.parent
+    return None
+
 # ═══════════════════════════════════════════════════════════════════
 #  FORMATTER
 # ═══════════════════════════════════════════════════════════════════
@@ -720,6 +735,29 @@ class Renamer:
                 log.warning(f"Could not save the rename history: {e}")
         return result
 
+    def save_subtitle(self, path, data):
+        """Give a subtitle new content (its new timing). The version before is
+        kept in the settings folder, so this can be undone like a rename."""
+        path = Path(path)
+        folder = (self.history.path.parent if self.history.path else Path(tempfile.gettempdir())) / "subtitle originals"
+        folder.mkdir(parents=True, exist_ok=True)
+        # The name says what the subtitle is now, so undo can tell if it was changed since
+        kept = folder / f"{uuid.uuid4().hex[:8]}-{_fingerprint(data)}{path.suffix}"
+        shutil.copy2(str(path), str(kept))
+        write_atomic(path, data)
+        try:
+            self.history.add([(kept, path, "timing")])
+        except OSError as e:                      # (it can still be undone until the app is closed)
+            log.warning(f"Could not save the rename history: {e}")
+        if self.history.path:                     # originals of changes that left the history
+            used = {op["src"] for b in self.history.batches() for op in b["ops"]}
+            for old in folder.iterdir():
+                if str(old) not in used:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+
     def can_undo(self):
         return self.history.last_undoable() is not None
 
@@ -738,9 +776,18 @@ class Renamer:
         dest_root = batch.get("dest_root") or None
         for entry in reversed(batch["ops"]):
             src, dst, method = Path(entry["src"]), Path(entry["dst"]), entry.get("method", "move")
-            undo = RenameOp(src=dst, dst=src, method=method)
+            undo = RenameOp(src=dst, dst=dst if method == "timing" else src, method=method)
             try:
-                if method == "download":          # a subtitle downloaded after the rename
+                if method == "timing":            # a subtitle got new times
+                    if not dst.exists():
+                        raise FileNotFoundError(f"File not found: {dst}")
+                    if not src.exists():
+                        raise FileNotFoundError(f"The kept original is gone, so nothing was changed: {dst}")
+                    if _fingerprint(dst.read_bytes()) not in src.name:
+                        raise ValueError(f"The subtitle was changed since, so it was kept: {dst}")
+                    write_atomic(dst, src.read_bytes())
+                    src.unlink()
+                elif method == "download":          # a subtitle downloaded after the rename
                     if dst.exists():
                         dst.unlink()
                 elif method == "none":
@@ -769,6 +816,9 @@ class Renamer:
         if not result.ops or any(o.success for o in result.ops):
             self.history.mark_undone(batch_id)
         return result
+
+def _fingerprint(data):
+    return hashlib.sha256(data).hexdigest()[:16]
 
 def detect_conflicts(ops):
     return [(s, d) for s, d in ops if d.exists() and not _same_path(d, s)]

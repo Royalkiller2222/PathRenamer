@@ -39,6 +39,7 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Episodes without numbers, or with wrong ones, are found by their episode title
 - Files whose name says nothing (`3f2a9c7e5b1d.mkv`) can be found by their fingerprint, when someone made subtitles for that exact file
 - Download missing subtitles from OpenSubtitles.com
+- Subtitles too early or too late? A built-in player fixes their timing, by itself or by hand
 - Resolution and codecs read from the video when the name doesn't say
 - Move, copy or hard-link files (hard links keep torrents seeding)
 - Ask Plex, Jellyfin, Emby or Kodi to scan, so new files show up in seconds
@@ -46,13 +47,23 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Updates itself: when a new version is out, one click installs it
 - Presets, a Modern or Classic layout, and Dark, Emerald, Midnight, Light or your own Custom theme
 
+## Fix subtitle timing
+
+Right-click a video → **Fix Subtitle Timing…** (or **Tools → Fix Subtitle Timing…** for any video on your PC). It plays the video with its subtitles.
+
+1. Click **Fix Automatically**. PathRenamer listens for where people talk and lines the subtitles up. For a long film this can take a few minutes. If it isn't sure, it changes nothing and tells you.
+2. Play a few lines with **Next Line** to check. You can also move the subtitles yourself with the slider.
+3. Click **Save New Timing**. **Undo** in the main window puts the old timing back.
+
+It's free, and nothing leaves your PC. It works with `.srt`, `.ass`, `.ssa`, `.vtt` and `.smi` files; subtitles inside the video file can't be changed.
+
 ## Updates
 
 PathRenamer checks for a new version once a day. When there is one, **Update to …** appears at the bottom right of the window: click it, and the new version is downloaded, checked and installed, and PathRenamer starts again. You can also use **Help → Check for Updates**. Turn the daily check off under Settings → About.
 
 ## Docker, servers and NAS boxes
 
-The same renaming, without a window: `docker compose up -d` with [docker-compose.yml](docker-compose.yml) watches your downloads folder, and `pathrenamer rename /data/downloads` renames by hand. Every free feature is included. See **[DOCKER.md](DOCKER.md)**.
+The same renaming, without a window: `docker compose up -d` with [docker-compose.yml](docker-compose.yml) watches your downloads folder, and `pathrenamer rename /data/downloads` renames by hand. Every free feature is included, except the subtitle player, which needs a window. See **[DOCKER.md](DOCKER.md)**.
 
 ## Free and Pro
 

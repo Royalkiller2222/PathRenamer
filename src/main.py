@@ -1958,7 +1958,10 @@ class HistoryDialog(QDialog):
         ops = b["ops"] if b else []
         self.files.setRowCount(len(ops))
         for i, op in enumerate(ops):
-            for col, text in enumerate((op["src"], op["dst"])):
+            old, new = op["src"], op["dst"]
+            if op.get("method") == "timing":
+                old, new = op["dst"], "The same file with a new timing"
+            for col, text in enumerate((old, new)):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 self.files.setItem(i, col, item)
@@ -1972,8 +1975,9 @@ class HistoryDialog(QDialog):
         b = self._selected()
         if not b or b.get("undone"):
             return
-        verb = "removes the copies" if all(op.get("method") in ("copy", "hardlink", "none") for op in b["ops"]) \
-            else "moves the files back"
+        methods = {op.get("method", "move") for op in b["ops"]}
+        verb = ("gives the subtitle its old timing back" if methods == {"timing"} else
+                "removes the copies" if methods <= {"copy", "hardlink", "none"} else "moves the files back")
         reply = QMessageBox.question(self, "Undo Rename",
                                      f"Undo “{describe_batch(b)}”? This {verb}.",
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
@@ -2723,6 +2727,11 @@ class MainWindow(QMainWindow):
         self.act_download_subs.setEnabled(False)
         self.act_download_subs.triggered.connect(self._download_subtitles)
         tm.addAction(self.act_download_subs)
+        self.act_timing = QAction("Fix Subtitle Timing…", self)
+        self.act_timing.setShortcut(QKeySequence("Ctrl+T"))
+        self.act_timing.setToolTip("Play a video with its subtitles and make them fit")
+        self.act_timing.triggered.connect(self._fix_timing)
+        tm.addAction(self.act_timing)
         act = QAction("Scan Media Server Now", self)
         act.triggered.connect(self._scan_server_now)
         tm.addAction(act)
@@ -2841,6 +2850,7 @@ class MainWindow(QMainWindow):
         fix_menu.addAction(self.act_move_up); fix_menu.addAction(self.act_move_down)
         fix_menu.addSeparator()
         fix_menu.addAction(self.act_download_subs)
+        fix_menu.addAction(self.act_timing)
         self.btn_fix.setMenu(fix_menu)
 
         self.btn_rename = QPushButton("✔  Rename Files")
@@ -4059,6 +4069,7 @@ class MainWindow(QMainWindow):
         menu.addAction(self.act_move_up); menu.addAction(self.act_move_down)
         menu.addSeparator()
         menu.addAction(self.act_download_subs)
+        menu.addAction(self.act_timing)
         rm = QAction("Remove From List", menu); rm.triggered.connect(self._remove_selected_rows)
         rm.setEnabled(bool(self.table.selectedItems()) and not self._scanning)
         menu.addAction(rm)
@@ -4391,6 +4402,43 @@ class MainWindow(QMainWindow):
                 log.info("After renaming: " + " · ".join(parts))
                 self.status.showMessage("After renaming: " + " · ".join(parts))
         self.jobs.run(lambda: run_after_rename(videos, paths, media_type, subtitles, server), done)
+
+    def _fix_timing(self):
+        """Free: the player that makes a video's subtitles fit, for the
+        selected row or, without one, for a video picked from disk."""
+        if self._scanning:
+            self.status.showMessage("Wait for the preview to finish first.")
+            return
+        rows, cands = self._rows_for_action(), self.table.get_cands()
+        path = cands[rows[0]].source if rows and rows[0] < len(cands) else None
+        if path is None:
+            path = self._pick_video("Choose a Video", self.src.text().strip())
+        subtitle = None
+        if path is not None and path.suffix.lower() in SUB_EXT:
+            subtitle = path
+            path = find_video_of(subtitle) or self._pick_video(f"Which Video Is {subtitle.name} For?",
+                                                               str(subtitle.parent))
+        if path is None:
+            return
+        if not path.exists():
+            self.status.showMessage(f"File not found: {path}")
+            return
+        try:
+            import player
+        except ImportError as e:              # running from source without everything installed
+            QMessageBox.information(self, "Fix Subtitle Timing", f"This copy of PathRenamer can't play videos:\n{e}")
+            return
+        dlg = player.TimingDialog(path, self.renamer, find_subtitle_siblings(path), subtitle, self)
+        dlg.exec()
+        dlg.deleteLater()
+        if dlg.saved:
+            self.status.showMessage(f"New timing saved for {dlg.saved[-1].name}. Undo puts the old one back.")
+        self._update_undo_buttons()
+
+    def _pick_video(self, title, folder):
+        name, _ = QFileDialog.getOpenFileName(
+            self, title, folder, f"Videos ({' '.join('*' + e for e in sorted(VIDEO_EXT))})")
+        return Path(name) if name else None
 
     def _download_subtitles(self):
         """Free: download subtitles for the selected rows, next to the
