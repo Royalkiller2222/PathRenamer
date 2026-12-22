@@ -27,7 +27,9 @@
 - Auto also compares the best show with the best movie when a name could be
   either ("Apollo 13", "Toradora! (2008) - 01").
 - Fansub names that are all brackets are read with signs between them.
-- A benchmark of 628 checked file names (`benchmark/`) that runs offline.
+- A benchmark of 819 checked file names (`benchmark/`) that runs offline. On the
+  161 nobody tuned for, wrong but confident went from 45 to 1 and correct from
+  96 to 132.
 
 ## 1.7.0
 

@@ -1,62 +1,62 @@
 {
  "practice": {
-  "files": 467,
-  "matchable": 422,
-  "correct": 294,
-  "wrong": 90,
-  "review": 38,
-  "traps": 45,
-  "traps_asked": 16,
-  "traps_wrong": 29,
-  "wrong_confident": 119,
-  "wrong_pct": 25.5,
-  "correct_pct": 69.7,
+  "files": 658,
+  "matchable": 563,
+  "correct": 391,
+  "wrong": 130,
+  "review": 42,
+  "traps": 95,
+  "traps_asked": 32,
+  "traps_wrong": 63,
+  "wrong_confident": 193,
+  "wrong_pct": 29.3,
+  "correct_pct": 69.4,
   "categories": {
    "tv": {
-    "right": 66,
-    "asked": 1,
-    "wrong": 2
+    "right": 85,
+    "asked": 2,
+    "wrong": 4
    },
    "same-name-tv": {
-    "asked": 12,
-    "right": 22,
-    "wrong": 7
+    "asked": 14,
+    "right": 37,
+    "wrong": 17
    },
    "movie": {
-    "right": 64,
-    "wrong": 7,
+    "right": 96,
+    "wrong": 11,
     "asked": 1
    },
    "remake-movie": {
-    "wrong": 23,
-    "right": 23
+    "wrong": 37,
+    "right": 34
    },
    "foreign": {
-    "right": 30,
-    "wrong": 16,
+    "right": 33,
+    "wrong": 19,
     "asked": 4
    },
    "anime": {
-    "right": 41,
+    "right": 52,
     "asked": 10,
-    "wrong": 17
+    "wrong": 21
    },
    "anime-movie": {
     "asked": 1,
-    "wrong": 3,
-    "right": 7
+    "wrong": 5,
+    "right": 9
    },
    "messy": {
-    "right": 22,
-    "wrong": 4,
-    "asked": 2
+    "right": 26,
+    "wrong": 5,
+    "asked": 3
    },
    "wrong-numbers": {
-    "wrong": 9
+    "wrong": 20
    },
    "should-not-match": {
-    "wrong": 14,
-    "right": 13
+    "wrong": 37,
+    "right": 29
    },
    "folders": {
     "right": 18,

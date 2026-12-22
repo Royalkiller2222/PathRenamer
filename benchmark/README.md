@@ -19,6 +19,18 @@ Some files have no right answer (home videos, made-up shows, episodes that don't
 
 `cases/practice.jsonl` is for finding and fixing problems. `cases/heldout.jsonl` (about 30%) is only for checking that a fix works on names nobody tuned for. `run.py` shows its totals and has no option to show its mistakes. Don't look for them another way: once someone tunes to that set, its score means nothing. All files of one show are in the same set.
 
+## Scores
+
+| | Held-out: 1.7.0 | Held-out: 1.8.0 | Practice: 1.7.0 | Practice: 1.8.0 |
+|---|---|---|---|---|
+| Files | 161 | 161 | 658 | 658 |
+| Correct (of those with a right answer) | 96 of 149 | 132 of 149 | 391 of 563 | 536 of 563 |
+| Wrong but confident | 45 (28.0%) | 1 (0.6%) | 193 (29.3%) | 0 |
+
+The held-out column is the one that counts: 1.8.0 was tuned on the practice set. `results/` has the details.
+
+One practice answer was corrected while tuning: "Fairy Tail - S06E32" was listed as an episode that doesn't exist, but Fairy Tail (2009) has it. Both versions are scored with the corrected answer. No held-out answer was changed.
+
 ## Where the answers come from
 
 - File names: real releases from the test suites of guessit, PTT, parse-torrent-name, go-ptn, scene-release-parser (MIT) and anitomy (MPL-2.0), plus hand-written ones for remakes, same-name shows, foreign titles, folders and home videos.

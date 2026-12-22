@@ -132,7 +132,7 @@ week like AniDB's titles.
 python benchmark/run.py --details
 ```
 
-scores matching on 628 real file names with checked answers, offline. Run it
+scores matching on 819 file names with checked answers, offline. Run it
 before and after every change to matching.py or parser.py, and undo a change
 that makes the held-out score worse. [benchmark/README.md](benchmark/README.md)
 explains the sets and how to record answers for new questions.
