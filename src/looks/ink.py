@@ -1,30 +1,49 @@
 """Ink: a manga page. Black panels with white gutters, screentone dots, speed
 lines and Japanese sound effects; red only where something is wrong."""
 import math
+from functools import lru_cache
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QPainterPath, QPen
+from PyQt6.QtGui import QImage, QPainter, QPainterPath, QPen
 
 from looks import kit
-from looks.base import Look
+from looks.base import Look, smooth
 
 INK, PAPER, RED = "#111111", "#ffffff", "#e3122d"
 
 
 def tone(p, r, step=7, low=0.6, high=2.6, color=INK, across=False):
     """Screentone: dots that grow towards the bottom (or the right)."""
+    ratio = p.device().devicePixelRatioF()
+    x, y = (math.floor(v * ratio) / ratio for v in (r.left(), r.top()))       # on a whole pixel, to stay sharp
+    dots = _dots(r.width(), r.height(), r.left() - x, r.top() - y, step, low, high, color, across, ratio)
+    p.drawImage(QPointF(x - step, y - step), dots)
+
+
+@lru_cache(maxsize=24)
+def _dots(width, height, dx, dy, step, low, high, color, across, ratio):
+    """The dots as a picture with a border of one step: the header draws them
+    again and again while it moves."""
+    image = QImage(math.ceil((width + 4 * step) * ratio), math.ceil((height + 4 * step) * ratio),
+                   QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(ratio)
+    image.fill(0)
+    p = QPainter(image)
+    smooth(p)
+    p.translate(step + dx, step + dy)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(kit.col(color))
-    y, odd = r.top(), False
-    while y < r.bottom() + step:
-        x = r.left() + (step / 2 if odd else 0)
-        while x < r.right() + step:
-            at = (x - r.left()) / r.width() if across else (y - r.top()) / r.height()
-            size = low + (high - low) * max(0, min(1, at))
+    y, odd = 0, False
+    while y < height + step:
+        x = step / 2 if odd else 0
+        while x < width + step:
+            size = low + (high - low) * min(1, x / width if across else y / height)
             if size > .25:
                 p.drawEllipse(QPointF(x, y), size, size)
             x += step
         y, odd = y + step / 2, not odd
+    p.end()
+    return image
 
 
 def speed_lines(p, r, mid, inner, color, count=70, turn=0.0):
