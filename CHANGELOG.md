@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Five new window styles to try, under View → Style (Ctrl+1 to Ctrl+6) and
+  Settings → Appearance: **Marquee** (an old cinema front, files as tickets),
+  **Departures** (an airport board whose letters flip into place), **Ink** (a
+  manga page), **Mixtape** (tapes with handwritten labels) and **Dusk** (an
+  evening sky with a progress ring). Each has its own fonts, colors, header and
+  preview rows. **Original** is the look from before, unchanged, and stays the
+  default.
+- In Rename History, Enter now closes the window instead of asking to clear
+  the history.
+
 ## 1.9.0
 
 - Fix Subtitle Timing (Tools, or right-click a video): a built-in player that

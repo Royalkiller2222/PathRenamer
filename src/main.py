@@ -10,13 +10,13 @@ from PyQt6.QtWidgets import (
     QGroupBox, QTabWidget, QListWidget, QListWidgetItem, QScrollArea,
     QGridLayout, QFrame, QScrollBar, QSizePolicy, QTextEdit,
     QMenu, QInputDialog, QStyledItemDelegate, QSplitter, QStackedWidget, QButtonGroup,
-    QTextBrowser, QSystemTrayIcon,
+    QTextBrowser, QSystemTrayIcon, QSpacerItem,
 )
 from PyQt6.QtGui import (QColor, QAction, QActionGroup, QDesktopServices, QDragEnterEvent,
-                         QDropEvent, QKeySequence, QShortcut, QPainter, QPalette)
+                         QDropEvent, QIcon, QKeySequence, QShortcut, QPainter, QPalette)
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QObject, QUrl, QTimer, QVariantAnimation,
-                          QEasingCurve, QByteArray, QEvent)
+                          QEasingCurve, QByteArray, QEvent, QRectF)
 from watchfolder import FolderWatcher
 import updates
 import startup
@@ -24,8 +24,9 @@ import startup
 # ═══════════════════════════════════════════════════════════════════
 #  THEMES  (palettes and stylesheets live in themes.py)
 # ═══════════════════════════════════════════════════════════════════
-from themes import (THEMES, THEME_NAMES, BASE_THEMES, ROLES, palette_for, custom_palette,
-                    is_color, app_stylesheet, base_stylesheet, tab_stylesheet)
+from themes import THEMES, THEME_NAMES, BASE_THEMES, ROLES, palette_for, custom_palette, is_color, app_stylesheet
+import looks                       # the styles: header, fonts, drawn rows (see looks/__init__.py)
+from looks.widgets import KIND, PATH, SHORT, Banner, Canvas, Pane, RowDelegate
 
 # ═══════════════════════════════════════════════════════════════════
 #  BACKGROUND JOBS (downloads, media servers, license checks)
@@ -78,6 +79,23 @@ def _set_link_color(pal):
     app.setPalette(palette)
 
 
+_shown = {"look": None}       # the style of the window now, for colours set outside its stylesheet
+
+
+def _hint_css(extra=""):
+    """Small explanations."""
+    look = _shown["look"]
+    return (f"color:#888;font-size:11px;{extra}" if look is None
+            else f"color:{look.colors['muted']};font-size:12px;{extra}")
+
+
+def _poster_css(border=True):
+    look = _shown["look"]
+    text, back, edge = ("#666", "#2a2a3a", "#45475a") if look is None else \
+        (look.colors["muted"], look.colors["soft"], look.colors["border"])
+    return f"color: {text}; background: {back};" + (f" border: 1px solid {edge};" if border else "")
+
+
 def _order_combo(current):
     """A drop-down of the episode orders (EPISODE_ORDERS)."""
     box = QComboBox()
@@ -90,7 +108,7 @@ def _order_combo(current):
 def _note_label(text):
     note = QLabel(text)
     note.setWordWrap(True)
-    note.setStyleSheet("color:#888;font-size:11px")
+    note.setStyleSheet(_hint_css())
     return note
 
 
@@ -349,6 +367,10 @@ class SettingsDialog(QDialog):
             # Sidebar navigation (styled by the #settingsModern rules)
             self.setObjectName("settingsModern")
             self.setMinimumWidth(720)
+            roomy = _shown["look"] is not None
+            if roomy:
+                screen = self.screen().availableGeometry()
+                self.resize(min(900, screen.width() - 40), min(760, screen.height() - 80))
             L.setContentsMargins(0, 0, 0, 12)
             body = QHBoxLayout(); body.setSpacing(0)
             self.nav = QListWidget(); self.nav.setObjectName("settingsNav")
@@ -358,6 +380,10 @@ class SettingsDialog(QDialog):
             for name, page in pages:
                 self.nav.addItem(name)
                 page.layout().setContentsMargins(18, 14, 18, 8)
+                if roomy:                          # a style's larger texts and boxes may need scrolling
+                    scroll = QScrollArea(); scroll.setWidgetResizable(True)
+                    scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(page)
+                    page = scroll
                 stack.addWidget(page)
             self.nav.currentRowChanged.connect(stack.setCurrentIndex)
             self.nav.setCurrentRow(start)
@@ -365,7 +391,7 @@ class SettingsDialog(QDialog):
             L.addLayout(body, 1)
         else:
             tabs = QTabWidget()
-            tabs.setStyleSheet(tab_stylesheet(palette_for(self.cfg)))
+            tabs.setStyleSheet(looks.tab_stylesheet(self.cfg))
             for name, page in pages:
                 tabs.addTab(page, name)
             tabs.setCurrentIndex(start)
@@ -378,9 +404,6 @@ class SettingsDialog(QDialog):
             L.addLayout(row)
         else:
             L.addWidget(btns)
-
-    def _get_tab_style(self, theme):
-        return tab_stylesheet(palette_for(self.cfg))
 
     def _edit_custom_theme(self):
         main_window = self.parent()
@@ -464,7 +487,7 @@ class SettingsDialog(QDialog):
         help_l.addWidget(edit_btn)
 
         hint = QLabel("Customize how files are renamed with variables like {show}, {s00e00}, {title}, etc.")
-        hint.setStyleSheet("color: #888; font-size: 11px; margin-top: 8px;")
+        hint.setStyleSheet(_hint_css("margin-top:8px"))
         help_l.addWidget(hint)
 
         L.addWidget(help_grp)
@@ -488,8 +511,15 @@ class SettingsDialog(QDialog):
         L = QVBoxLayout(w)
         L.setContentsMargins(10, 10, 10, 10)
 
-        grp = QGroupBox("Theme")
+        grp = QGroupBox("Style and Colors")
         gl = QFormLayout(grp)
+        self.style_combo = QComboBox()
+        for key, name, _ in looks.STYLES:
+            self.style_combo.addItem(name, key)
+        self.style_combo.setCurrentIndex(max(0, self.style_combo.findData(self.cfg.get("style"))))
+        gl.addRow("Window Style:", self.style_combo)
+        self.style_note = _note_label("")
+        gl.addRow(self.style_note)
 
         self.theme_combo = QComboBox()
         for key, label in THEME_NAMES:
@@ -504,8 +534,16 @@ class SettingsDialog(QDialog):
         btn_custom.clicked.connect(self._edit_custom_theme)
         theme_row.addWidget(btn_custom)
         gl.addRow("Color Scheme:", theme_row)
-
         L.addWidget(grp)
+
+        def _style_chosen(index):
+            _, name, note = looks.STYLES[index]
+            original = self.style_combo.itemData(index) == "original"
+            self.style_note.setText(note if original else f"{note} It has its own colors, so the color scheme below isn't used.")
+            for w in (self.theme_combo, btn_custom):
+                w.setEnabled(original)
+        self.style_combo.currentIndexChanged.connect(_style_chosen)
+        _style_chosen(self.style_combo.currentIndex())
 
         grp_layout = QGroupBox("Layout")
         fl = QFormLayout(grp_layout)
@@ -536,9 +574,9 @@ class SettingsDialog(QDialog):
         fl.addRow(self.animations_chk)
 
         layout_hint = QLabel("The Modern options apply to the Modern layout. "
-                             "Colors always follow the theme above.")
+                             "Colors always follow the choice above.")
         layout_hint.setWordWrap(True)
-        layout_hint.setStyleSheet("color:#888;font-size:11px")
+        layout_hint.setStyleSheet(_hint_css())
         fl.addRow(layout_hint)
 
         def _modern_only(index):
@@ -979,7 +1017,7 @@ class SettingsDialog(QDialog):
         gl.addRow(self.use_cinemeta)
 
         note = QLabel("TVMaze (TV), AniDB (anime) and Cinemeta (movies and TV) are free — no key needed.")
-        note.setStyleSheet("color:#888;font-size:11px")
+        note.setStyleSheet(_hint_css())
         gl.addRow("", note)
 
         self.use_fingerprint = QCheckBox("Find files whose name says nothing by their fingerprint")
@@ -1010,7 +1048,7 @@ class SettingsDialog(QDialog):
                        "titles and years; without one, movie names "
                        "come from the filename only.")
         note2.setWordWrap(True)
-        note2.setStyleSheet("color:#888;font-size:11px")
+        note2.setStyleSheet(_hint_css())
         gl2.addRow("", note2)
 
         L.addWidget(grp2)
@@ -1054,7 +1092,7 @@ class SettingsDialog(QDialog):
             "Renaming with PathRenamer is free. "
             "A lot of time went into this - if you find it useful, consider PathRenamer Pro or a coffee!"
         )
-        desc.setStyleSheet("color: #888; font-size: 11px; margin-top: 8px;")
+        desc.setStyleSheet(_hint_css("margin-top:8px"))
         desc.setWordWrap(True)
         gl.addWidget(desc)
 
@@ -1066,9 +1104,10 @@ class SettingsDialog(QDialog):
             "Show and episode data from TVmaze (CC BY-SA 4.0), movie data from Cinemeta, anime data "
             "from AniDB and Anime-Lists, subtitles from OpenSubtitles.com, episode orders from TheTVDB "
             "(metadata provided by TheTVDB, thetvdb.com). With your own key, movie data from TMDB: "
-            "this product uses the TMDB API but is not endorsed or certified by TMDB.")
+            "this product uses the TMDB API but is not endorsed or certified by TMDB. The fonts of the "
+            "window styles are free fonts under the SIL Open Font License.")
         credits.setWordWrap(True)
-        credits.setStyleSheet("color: #888; font-size: 11px; margin-top: 8px;")
+        credits.setStyleSheet(_hint_css("margin-top:8px"))
         gl.addWidget(credits)
 
         license_note = QLabel('PathRenamer is free software under the GNU General Public License v3.0 '
@@ -1076,7 +1115,7 @@ class SettingsDialog(QDialog):
                               '<a href="https://github.com/Royalkiller2222/PathRenamer">source code</a>).')
         license_note.setWordWrap(True)
         license_note.setOpenExternalLinks(True)
-        license_note.setStyleSheet("color: #888; font-size: 11px; margin-top: 8px;")
+        license_note.setStyleSheet(_hint_css("margin-top:8px"))
         gl.addWidget(license_note)
 
         L.addWidget(grp)
@@ -1115,6 +1154,7 @@ class SettingsDialog(QDialog):
             "format_anime": self.fmt_anime.text().strip(),
             "episode_tv": self.episode_tv.currentData(),
             "episode_anime": self.episode_anime.currentData(),
+            "style": self.style_combo.currentData(),
             "theme": self.theme_combo.currentData(),
             "layout": LAYOUTS[self.layout_combo.currentIndex()],
             "panel_mode": PANEL_MODES[self.panel_combo.currentIndex()],
@@ -1221,6 +1261,12 @@ class RenameTable(QTableWidget):
         self._show_full_path = True
         self._modern = False
         self._row_colors = row_colors(THEMES["dark"])
+        self.look = None              # a style that draws the rows itself (Modern layout)
+        self.density = "comfortable"
+        self.animate = True
+        self._born = {}               # row -> when it appears (only while rows are arriving)
+        self._arriving = QTimer(self); self._arriving.setInterval(33)
+        self._arriving.timeout.connect(self._rows_arriving)
         self.setColumnCount(len(COLUMNS))
         self.setHorizontalHeaderLabels(COLUMNS)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -1230,6 +1276,7 @@ class RenameTable(QTableWidget):
         hh = self.horizontalHeader()
         self._user_sized = False
         self._wrap = _WrapDelegate(self)
+        self._drawn = RowDelegate(self)
         self.viewport().installEventFilter(self)
         hh.sectionResized.connect(self._on_section_resized)
         self.set_modern(False)
@@ -1249,15 +1296,22 @@ class RenameTable(QTableWidget):
     # resized by dragging its header edge, and text wraps to fit.
     COLUMN_SHARES = (0.25, 0.25, 0.30, 0.09, 0.11)
 
-    def set_modern(self, modern: bool, density: str = "comfortable"):
+    @property
+    def shares(self):
+        return self.look.shares if self.look is not None else self.COLUMN_SHARES
+
+    def set_modern(self, modern: bool, density: str = "comfortable", look=None):
         """Modern layout: smooth scrolling, no grid, subtitle counts instead of
         names. In both layouts all columns are resizable and long text wraps
         onto more lines instead of being cut off."""
         self._modern = modern
+        self.density = density
+        self.look = self._drawn.look = look
+        self._born.clear()
         hh, vh = self.horizontalHeader(), self.verticalHeader()
         self.setWordWrap(True)
         self.setTextElideMode(Qt.TextElideMode.ElideNone)
-        self.setItemDelegate(self._wrap)
+        self.setItemDelegate(self._drawn if look is not None else self._wrap)
         for col in range(len(COLUMNS)):
             hh.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
         hh.setStretchLastSection(False)
@@ -1291,20 +1345,21 @@ class RenameTable(QTableWidget):
         if self.verticalScrollBar().isVisible():
             width = self.viewport().width()
         width -= 2
-        total = sum(self.COLUMN_SHARES[c] for c in visible)
+        total = sum(self.shares[c] for c in visible)
         last = visible[-1]                  # the last one stretches to fill what's left
-        last_w = max(int(width * self.COLUMN_SHARES[last] / total),
+        last_w = max(int(width * self.shares[last] / total),
                      self.horizontalHeader().sectionSizeHint(last),
                      self.horizontalHeader().defaultSectionSize())
-        rest = sum(self.COLUMN_SHARES[c] for c in visible[:-1]) or 1
+        rest = sum(self.shares[c] for c in visible[:-1]) or 1
         self._fitting = True
         try:
-            used = 0
-            for c in visible[:-1]:
-                w = max(60, int((width - last_w) * self.COLUMN_SHARES[c] / rest))
+            widths = {c: max(60, int((width - last_w) * self.shares[c] / rest)) for c in visible[:-1]}
+            if self.look is not None and PATH in widths:      # no narrower than their titles
+                widths = {c: max(w, self.horizontalHeader().sectionSizeHint(c)) for c, w in widths.items()}
+                widths[PATH] = max(60, widths[PATH] + min(0, width - last_w - sum(widths.values())))
+            for c, w in widths.items():
                 self.setColumnWidth(c, w)
-                used += w
-            self.setColumnWidth(last, max(60, width - used))
+            self.setColumnWidth(last, max(60, width - sum(widths.values())))
         finally:
             self._fitting = False
 
@@ -1345,12 +1400,15 @@ class RenameTable(QTableWidget):
         if extra and not c.error:              # "Featurettes · Heat (1995)"
             detected = f"{extra} · {c.title} ({c.year})" if c.year else f"{extra} · {c.title}"
         if c.error:
-            bg, fg, status = *self._row_colors["error"], f"⚠ Error: {c.error[:50]}"
+            kind, short, status = "error", "Skipped", f"⚠ Error: {c.error[:50]}"
         elif c.conflict:
-            bg, fg, status = *self._row_colors["conflict"], "✖ Conflict"
-        elif c.confidence >= SURE: bg, fg, status = *self._row_colors["ok"], "✔ Ready"
+            kind, short, status = "conflict", "Conflict", "✖ Conflict"
+        elif c.confidence >= SURE:
+            kind, short, status = "ok", "Ready", "✔ Ready"
         else:
-            bg, fg, status = *self._row_colors["low"], f"? Check ({int(c.confidence*100)}%)"
+            percent = int(c.confidence * 100)
+            kind, short, status = "low", f"Check {percent}%", f"? Check ({percent}%)"
+        bg, fg = self._row_colors[kind]
         if c.reason and not c.error:
             detected += f"\n{c.reason}"
 
@@ -1373,6 +1431,8 @@ class RenameTable(QTableWidget):
         for col, text in enumerate(texts):
             item = QTableWidgetItem(text)
             item.setBackground(bg); item.setForeground(fg)
+            item.setData(KIND, kind)
+            item.setData(SHORT, short if col == STATUS_COL else c.error)
             if tips[col]:
                 item.setToolTip(tips[col])
             if col == STATUS_COL: item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1391,8 +1451,24 @@ class RenameTable(QTableWidget):
         if c not in self._cands:
             self._cands.append(c)
         row = self.rowCount()
+        if self.look is not None and self.look.arrive_s and self.animate:
+            # A few at once appear one after the other
+            now = time.monotonic()
+            self._born[row] = min(max(now, self._born.get(row - 1, 0) + 0.07), now + 0.5)
+            self._arriving.start()
         self.setRowCount(row + 1)
         self._fill_row(row, c)
+
+    def age(self, row):
+        """How far a new row has appeared: below 0 not yet, 1 when done."""
+        born = self._born.get(row)
+        return 1.0 if born is None else min(1.0, (time.monotonic() - born) / self.look.arrive_s)
+
+    def _rows_arriving(self):
+        if self.look is None or all(self.age(r) >= 1 for r in self._born):
+            self._born.clear()
+            self._arriving.stop()
+        self.viewport().update()
 
     def replace_candidate(self, row, c, dest_root):
         self._dest_root = dest_root
@@ -1428,7 +1504,7 @@ class RenameTable(QTableWidget):
                 self.selectRow(r)
         self.setSelectionMode(mode)
 
-    def clear_all(self): self._cands = []; self.setRowCount(0)
+    def clear_all(self): self._cands = []; self._born.clear(); self.setRowCount(0)
     def get_cands(self): return self._cands
     def conflict_count(self): return sum(1 for c in self._cands if c.conflict)
     def error_count(self):    return sum(1 for c in self._cands if c.error)
@@ -1436,6 +1512,7 @@ class RenameTable(QTableWidget):
     def selected_items(self): return list(self.selectedItems())
     def remove_selected(self):
         rows = self.selected_rows()
+        self._born.clear()
         for row in rows:
             self.removeRow(row)
         self._cands = [c for i, c in enumerate(self._cands) if i not in rows]
@@ -1619,14 +1696,14 @@ class MatchSelectorDialog(QDialog):
             poster_label = QLabel("No Image")
             poster_label.setFixedSize(120, 180)
             poster_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            poster_label.setStyleSheet("color: #666; background: #2a2a3a; border: 1px solid #45475a;")
+            poster_label.setStyleSheet(_poster_css())
             poster_layout.addWidget(poster_label)
         else:
             poster_label = QLabel("Loading...")
             poster_label.setFixedSize(120, 180)
             poster_label.setScaledContents(False)
             poster_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            poster_label.setStyleSheet("color: #666; background: #2a2a3a; border: 1px solid #45475a;")
+            poster_label.setStyleSheet(_poster_css())
             poster_layout.addWidget(poster_label)
 
             if poster_url.startswith("http"):
@@ -1636,7 +1713,7 @@ class MatchSelectorDialog(QDialog):
                 self._load_poster(poster_label, full_url)
             else:
                 poster_label.setText("No Image")
-                poster_label.setStyleSheet("color: #666; background: #2a2a3a;")
+                poster_label.setStyleSheet(_poster_css(border=False))
 
         info_frame = QWidget()
         info_layout = QVBoxLayout(info_frame)
@@ -1664,7 +1741,7 @@ class MatchSelectorDialog(QDialog):
         if overview:
             desc = QLabel(overview[:200] + "..." if len(overview) > 200 else overview)
             desc.setWordWrap(True)
-            desc.setStyleSheet("color: #888; font-size: 11px;")
+            desc.setStyleSheet(_hint_css())
             info_layout.addWidget(desc)
         info_layout.addStretch()
 
@@ -1753,7 +1830,7 @@ class CustomThemeDialog(QDialog):
         hint = QLabel("Click a color square to pick a color, or type a hex code like #1e1e24. "
                       "The window shows your changes as you make them.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#888;font-size:11px")
+        hint.setStyleSheet(_hint_css())
         L.addWidget(hint)
 
         body = QWidget()
@@ -1894,7 +1971,7 @@ class HistoryDialog(QDialog):
         hint = QLabel("Every rename is listed here, newest first, also after closing the app. "
                       "Select one to see its files; Undo puts them back.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#888;font-size:11px")
+        hint.setStyleSheet(_hint_css())
         L.addWidget(hint)
         split = QSplitter(Qt.Orientation.Vertical)
         self.batch_list = QTableWidget(0, 3)
@@ -1928,7 +2005,7 @@ class HistoryDialog(QDialog):
         self.btn_undo.setObjectName("btn_undo")
         self.btn_undo.clicked.connect(self._undo_selected)
         row.addWidget(self.btn_undo)
-        close = QPushButton("Close"); close.clicked.connect(self.accept)
+        close = QPushButton("Close"); close.setDefault(True); close.clicked.connect(self.accept)
         row.addWidget(close)
         L.addLayout(row)
         self._fill()
@@ -2045,7 +2122,7 @@ class EpisodeNumbersDialog(QDialog):
             self.first_spin.valueChanged.connect(
                 lambda v: self.last_spin.setValue(max(v, self.last_spin.value())))
         L.addLayout(form)
-        self.preview = QLabel(); self.preview.setStyleSheet("color:#888")
+        self.preview = QLabel(); self.preview.setStyleSheet("color:#888" if _shown["look"] is None else "")
         L.addWidget(self.preview)
         for w in (self.season_spin, self.first_spin) + ((self.last_spin,) if self.last_spin else ()):
             w.valueChanged.connect(self._update_preview)
@@ -2253,7 +2330,7 @@ class FormatEditorDialog(QDialog):
             btn.clicked.connect(lambda checked, v=var: self._insert_var(v))
             gl.addWidget(btn, row, col)
 
-        accent = palette_for(self.cfg)["accent"]
+        accent = looks.palette_for(self.cfg)["accent"]
         link = QLabel(f'<a href="#variables" style="color:{accent}">Variable List</a> '
                       '— view all usable variables')
         link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -2315,7 +2392,7 @@ class FormatEditorDialog(QDialog):
                       "right-click a row here to copy the variable, "
                       "or type any of these directly into a template.")
         note.setWordWrap(True)
-        note.setStyleSheet("color:#888;font-size:11px")
+        note.setStyleSheet(_hint_css())
         L.addWidget(note)
 
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
@@ -2425,9 +2502,8 @@ class FormatEditorDialog(QDialog):
         self.accept()
 
     def _apply_theme(self):
-        pal = palette_for(self.cfg)
-        self.setStyleSheet(base_stylesheet(pal) + tab_stylesheet(pal))
-        _set_link_color(pal)
+        self.setStyleSheet(looks.dialog_stylesheet(self.cfg))
+        _set_link_color(looks.palette_for(self.cfg))
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -2497,16 +2573,43 @@ class DropZone(QFrame):
         super().__init__(parent)
         self.setObjectName("dropZone")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look = None
+        self.hover = False
         lay = QVBoxLayout(self); lay.setSpacing(6)
         title = QLabel("Drop files or folders here"); title.setObjectName("dropTitle")
         hint = QLabel("or click to choose your downloads folder"); hint.setObjectName("dropHint")
         for lbl in (title, hint):
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); lbl.setWordWrap(True)
-        lay.addStretch(); lay.addWidget(title); lay.addWidget(hint); lay.addStretch()
+        self._picture = QSpacerItem(0, 0)           # room for the style's drawing
+        lay.addStretch(); lay.addItem(self._picture)
+        lay.addWidget(title); lay.addWidget(hint); lay.addStretch()
+
+    def set_look(self, look):
+        self.look = look
+        self._make_room()
+
+    def _make_room(self):
+        room = self.look.drop_h if self.look is not None and self.height() > self.look.drop_h + 90 else 0
+        if room != self._picture.sizeHint().height():
+            self._picture.changeSize(0, room)
+            self.layout().invalidate()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._make_room()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.look is not None and not self.look.drop_full and self.height() > self.look.drop_h + 90:
+            p = QPainter(self)
+            looks.smooth(p)
+            self.look.drop(p, QRectF(self.rect()), self.hover)
 
     def set_hover(self, on):
+        self.hover = on
         self.setProperty("hover", "true" if on else "false")
         self.style().unpolish(self); self.style().polish(self)
+        self.window().update()
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -2521,9 +2624,10 @@ class DetailsPanel(QFrame):
         super().__init__(parent)
         self.setObjectName("card")
         self.pal = THEMES["dark"]
+        self.look = None
         lay = QVBoxLayout(self); lay.setContentsMargins(14, 10, 14, 10); lay.setSpacing(4)
-        title = QLabel("DETAILS"); title.setObjectName("paneTitle")
-        lay.addWidget(title)
+        self.title = QLabel("DETAILS"); self.title.setObjectName("paneTitle")
+        lay.addWidget(self.title)
         self.body = QLabel(); self.body.setObjectName("details")
         self.body.setWordWrap(True); self.body.setTextFormat(Qt.TextFormat.RichText)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -2532,6 +2636,13 @@ class DetailsPanel(QFrame):
         scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(self.body)
         lay.addWidget(scroll, 1)
         self.show_candidate(None)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.look is not None:
+            p = QPainter(self)
+            looks.smooth(p)
+            self.look.panel(p, QRectF(self.rect()), "details")
 
     def show_candidate(self, cand, dest_root=""):
         p, esc = self.pal, html.escape
@@ -2585,6 +2696,9 @@ class MainWindow(QMainWindow):
         self._thread = self._worker = None
         self._scanning = False
         self._layout_name = None
+        self._style_name = None
+        self._look = None             # the style's drawings; None for the Original style
+        self._low = False             # a style in a window too low for the details panel
         self._anims = {}              # running panel animations by kind
         self._replace_rows = {}       # rows being re-matched in place
         self._title_overrides = {}    # str(path) -> (title, id) chosen for that file
@@ -2602,7 +2716,6 @@ class MainWindow(QMainWindow):
         # Window icon: bundled next to the script, or in PyInstaller's
         # temp dir (sys._MEIPASS) when running as the frozen EXE.
         try:
-            from PyQt6.QtGui import QIcon
             if getattr(sys, "frozen", False):
                 base = Path(sys._MEIPASS)
             else:
@@ -2682,6 +2795,18 @@ class MainWindow(QMainWindow):
         em.addAction(act_hist)
 
         vm = mb.addMenu("View")
+        sm = vm.addMenu("Style")
+        style_group = QActionGroup(self); style_group.setExclusive(True)
+        self.act_style = {}
+        for i, (key, name, note) in enumerate(looks.STYLES, 1):
+            act = QAction(name, self); act.setCheckable(True)
+            act.setShortcut(QKeySequence(f"Ctrl+{i}"))
+            act.setToolTip(note)
+            act.triggered.connect(lambda _=False, k=key: self._set_style(k))
+            style_group.addAction(act); sm.addAction(act)
+            self.act_style[key] = act
+        sm.setToolTipsVisible(True)
+        vm.addSeparator()
         theme_group = QActionGroup(self); theme_group.setExclusive(True)
         self.act_theme = {}
         for key, label in THEME_NAMES:
@@ -2690,9 +2815,9 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _=False, k=key: self._set_theme(k))
             theme_group.addAction(act); vm.addAction(act)
             self.act_theme[key] = act
-        act_edit = QAction("Edit Custom Theme…", self)
-        act_edit.triggered.connect(self._edit_custom_theme)
-        vm.addAction(act_edit)
+        self.act_edit_theme = QAction("Edit Custom Theme…", self)
+        self.act_edit_theme.triggered.connect(self._edit_custom_theme)
+        vm.addAction(self.act_edit_theme)
 
         self.presets_menu = QMenu("Presets", self)
         self.presets_menu.aboutToShow.connect(self._fill_presets_menu)
@@ -2803,7 +2928,7 @@ class MainWindow(QMainWindow):
             self.cfg.get("show_detected", True),
             self.cfg.get("show_full_path", True),
         )
-        self.table.set_palette(palette_for(self.cfg))
+        self.table.set_palette(looks.palette_for(self.cfg))
 
         self.btn_remove = QPushButton("✕ Remove Selected")
         self.btn_remove.setObjectName("btn_remove")
@@ -2859,6 +2984,8 @@ class MainWindow(QMainWindow):
         self.btn_rename.clicked.connect(self._rename)
 
         # Modern-only pieces
+        self.banner = Banner()                     # a style's header
+        self.banner.tell(kind=self.combo.currentText())
         self.drop_zone = DropZone(); self.drop_zone.clicked.connect(self._browse_src)
         self.details = DetailsPanel()
         self.summary = QLabel(); self.summary.setObjectName("summary")
@@ -2884,7 +3011,7 @@ class MainWindow(QMainWindow):
             self.tvdb_edit, self.file_list, self.btn_sel_all, self.btn_rem_files, self.btn_clear_files,
             self.pbar, self.table, self.btn_remove, self.btn_undo, self.btn_rename, self.drop_zone,
             self.details, self.summary, self.lib_label, self.btn_change_lib, self.files_count,
-            self.preview_count, self.preview_empty, self.btn_fix, self.btn_presets,
+            self.preview_count, self.preview_empty, self.btn_fix, self.btn_presets, self.banner,
         ]
 
         # Keyboard shortcuts (all layouts)
@@ -2908,7 +3035,12 @@ class MainWindow(QMainWindow):
         old = self.takeCentralWidget()
         for w in self._persistent:
             w.setParent(self._parking)
-        root = QWidget()
+        self._style_name = self.cfg.get("style")
+        self._look = looks.look_for(self.cfg)
+        if self._look is not None and name == "modern":
+            root = Canvas(self._look)
+        else:
+            root = QWidget()
         if name == "modern":
             self._arrange_modern(root)
         else:
@@ -2917,6 +3049,7 @@ class MainWindow(QMainWindow):
         if old is not None:
             old.deleteLater()
         self._layout_name = name
+        self._dress_buttons()
         self.pbar.setVisible(self._scanning)       # setParent() hides widgets
         self._on_match_mode_changed(animate=False)
         self._apply_theme()
@@ -2928,9 +3061,40 @@ class MainWindow(QMainWindow):
         if self.isVisible():
             QTimer.singleShot(0, self._apply_split_sizes)
 
+    BUTTON_ICONS = {"btn_preview": "preview", "btn_rename": "rename", "btn_undo": "undo",
+                    "btn_remove": "remove", "btn_browse": "browse"}
+
+    def _dress_buttons(self):
+        """The signs on the main buttons: drawn icons in a style, characters in
+        the Original."""
+        look, modern = self._look, self._layout_name == "modern"
+        preview = "Preview" if modern else "Preview Renames"
+        texts = {"btn_preview": f"⟳  {preview}", "btn_rename": "✔  Rename Files", "btn_undo": "↩  Undo Last",
+                 "btn_remove": "✕ Remove Selected", "btn_browse": "Browse…"}
+        plain = {"btn_preview": preview, "btn_rename": "Rename Files", "btn_undo": "Undo Last",
+                 "btn_remove": "Remove Selected", "btn_browse": "Browse…"}
+        for name, role in self.BUTTON_ICONS.items():
+            btn = getattr(self, name)
+            btn.setText(texts[name] if look is None else " " + plain[name])
+            btn.setIcon(QIcon() if look is None else look.button_icon(role))
+        self.preview_empty.setText("Click  ⟳ Preview  to see the new names here." if look is None
+                                   else "Click Preview to see the new names here.")
+
+    def _pane(self, name, part=None):
+        """A frame of the Modern layout, drawn by the style if there is one."""
+        frame = QFrame() if self._look is None else Pane(self._look, part or name)
+        frame.setObjectName(name)
+        return frame
+
+    def _pane_title(self, text):
+        label = QLabel(text.upper() if self._look is None else text)
+        label.setObjectName("paneTitle")
+        return label
+
     def _arrange_classic(self, root):
         """The original PathRenamer layout."""
         self.setMinimumSize(1050, 680)
+        root.setObjectName("classicRoot")
         for w, name in ((self.src, ""), (self.pbar, ""), (self.btn_sel_all, ""),
                         (self.btn_rem_files, ""), (self.btn_clear_files, "")):
             w.setObjectName(name)
@@ -2954,7 +3118,6 @@ class MainWindow(QMainWindow):
         cr = QHBoxLayout(); cr.addWidget(QLabel("Media Type:"))
         self.combo.setFixedWidth(140); cr.addWidget(self.combo)
         cr.addStretch()
-        self.btn_preview.setText("⟳  Preview Renames")
         cr.addWidget(self.btn_preview)
         gl.addLayout(cr)
         L.addWidget(grp)
@@ -2993,13 +3156,19 @@ class MainWindow(QMainWindow):
         windows), details under the preview, actions at the bottom."""
         self.setMinimumSize(760, 540)
         root.setObjectName("modernRoot")
+        look = self._look
+        left, above, right, below = look.margins if look is not None else (14, 12, 14, 10)
         density = self.cfg.get("density", "comfortable")
         self.src.setObjectName("srcEdit")
         self.pbar.setObjectName("slimProgress"); self.pbar.setTextVisible(False)
         for b, text in ((self.btn_sel_all, "Select all"), (self.btn_rem_files, "Remove"),
                         (self.btn_clear_files, "Clear")):
             b.setObjectName("flat"); b.setText(text)
-        self.table.set_modern(True, density)
+        self.table.set_modern(True, density, look)
+        self.table.animate = self.banner.animate = self.cfg.get("animations", True)
+        self.drop_zone.set_look(look)
+        self.details.look = look
+        self.details.title.setText("DETAILS" if look is None else "Details")
         self.file_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         # Long names are shortened in the middle (full path on hover), no sideways scrolling
         self.file_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -3010,11 +3179,14 @@ class MainWindow(QMainWindow):
         outer = QVBoxLayout(root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
 
         # Toolbar: folder + Preview, then media type, matching and library folder
-        top = QFrame(); top.setObjectName("topBar")
-        tl = QVBoxLayout(top); tl.setContentsMargins(16, 12, 16, 10); tl.setSpacing(8)
+        self.banner.set_look(look)
+        if look is not None:
+            outer.addWidget(self.banner)
+        self._fit_banner()
+        top = self._pane("topBar")
+        tl = QVBoxLayout(top); tl.setContentsMargins(left + 2, 12, right + 2, 10); tl.setSpacing(8)
         r1 = QHBoxLayout(); r1.setSpacing(8)
         r1.addWidget(self.src, 1); r1.addWidget(self.btn_browse)
-        self.btn_preview.setText("⟳  Preview")
         self.btn_preview.setMinimumWidth(120)
         r1.addWidget(self.btn_preview)
         tl.addLayout(r1)
@@ -3028,15 +3200,15 @@ class MainWindow(QMainWindow):
         outer.addWidget(top)
         outer.addWidget(self.pbar)
 
-        body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(14, 12, 14, 10)
+        body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(left, above, right, below)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False); split.setHandleWidth(10)
 
-        files = QFrame(); files.setObjectName("card"); files.setMinimumSize(290, 150)
+        files = self._pane("card", "files"); files.setMinimumSize(290, 150)
+        files.drop_zone = self.drop_zone
         fl = QVBoxLayout(files); fl.setContentsMargins(12, 10, 12, 10); fl.setSpacing(6)
         fh = QHBoxLayout(); fh.setSpacing(4)
-        t = QLabel("FILES"); t.setObjectName("paneTitle")
-        fh.addWidget(t); fh.addSpacing(4); fh.addWidget(self.files_count); fh.addStretch()
+        fh.addWidget(self._pane_title("Files")); fh.addSpacing(4); fh.addWidget(self.files_count); fh.addStretch()
         for b in (self.btn_sel_all, self.btn_rem_files, self.btn_clear_files):
             fh.addWidget(b)
         fl.addLayout(fh)
@@ -3045,11 +3217,10 @@ class MainWindow(QMainWindow):
         fl.addWidget(self._files_stack, 1)
         split.addWidget(files)
 
-        preview = QFrame(); preview.setObjectName("card"); preview.setMinimumSize(360, 150)
+        preview = self._pane("card", "preview"); preview.setMinimumSize(360, 150)
         pl = QVBoxLayout(preview); pl.setContentsMargins(12, 10, 12, 10); pl.setSpacing(6)
         ph = QHBoxLayout()
-        t2 = QLabel("PREVIEW"); t2.setObjectName("paneTitle")
-        ph.addWidget(t2); ph.addSpacing(4); ph.addWidget(self.preview_count); ph.addStretch()
+        ph.addWidget(self._pane_title("Preview")); ph.addSpacing(4); ph.addWidget(self.preview_count); ph.addStretch()
         ph.addWidget(self.btn_fix)
         pl.addLayout(ph)
         self._preview_stack = QStackedWidget()
@@ -3061,7 +3232,7 @@ class MainWindow(QMainWindow):
         self._split_preview.addWidget(preview); self._split_preview.addWidget(self.details)
         self._split_preview.setStretchFactor(0, 1); self._split_preview.setStretchFactor(1, 0)
         self.details.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self.details.setVisible(self.cfg.get("show_details", True))
+        self.details.setVisible(self.cfg.get("show_details", True) and not self._low)
         split.addWidget(self._split_preview)
         split.setStretchFactor(0, 0); split.setStretchFactor(1, 1)
         split.splitterMoved.connect(self._on_split_moved)
@@ -3069,8 +3240,8 @@ class MainWindow(QMainWindow):
         bl.addWidget(split)
         outer.addWidget(body, 1)
 
-        bar = QFrame(); bar.setObjectName("actionBar")
-        al = QHBoxLayout(bar); al.setContentsMargins(16, 10, 16, 10); al.setSpacing(8)
+        bar = self._pane("actionBar")
+        al = QHBoxLayout(bar); al.setContentsMargins(left + 2, 10, right + 2, 10); al.setSpacing(8)
         al.addWidget(self.summary, 1)
         al.addWidget(self.btn_remove); al.addWidget(self.btn_undo); al.addWidget(self.btn_rename)
         outer.addWidget(bar)
@@ -3080,6 +3251,27 @@ class MainWindow(QMainWindow):
                   self.btn_remove, self.btn_undo, self.btn_rename, self.btn_fix, self.btn_presets):
             w.show()
         self._update_panel_orientation()
+
+    def _fit_banner(self):
+        """In a low window a style leaves out its header, and with the panes
+        on top of each other also the details panel."""
+        stacked = self._panel_orientation() == Qt.Orientation.Vertical
+        show = self._look is not None and self.height() >= (820 if stacked else 640)
+        if show == self.banner.isHidden():
+            self.banner.setVisible(show)
+            self._update_summary()
+        low = self._look is not None and stacked and self.height() < 700
+        if low != self._low:
+            self._low = low
+            self.details.setVisible(not low and self.cfg.get("show_details", True))
+
+    def _set_style(self, key):
+        if key == self._style_name:
+            return
+        self.cfg["style"] = key
+        cfg_save(self.cfg)
+        self._apply_layout()
+        self._update_theme_menu()
 
     def _panel_orientation(self):
         mode = self.cfg.get("panel_mode", "auto")
@@ -3116,9 +3308,10 @@ class MainWindow(QMainWindow):
             d = self._details_height(h)
             sp.setSizes([max(h - d, 1), d])
 
-    @staticmethod
-    def _details_height(total):
-        return min(230, max(130, int(total * 0.36)))
+    def _details_height(self, total):
+        if self._look is None:
+            return min(230, max(130, int(total * 0.36)))
+        return min(self._look.details_h, max(118, int(total * 0.29)))      # its header takes room already
 
     def _on_split_moved(self, *_):
         split = self._split_main
@@ -3265,6 +3458,8 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._update_panel_orientation()
+        if self._layout_name == "modern":
+            self._fit_banner()
 
     # ── Live parts of the Modern layout ──────────────────────────────
     def _update_files_ui(self):
@@ -3273,6 +3468,7 @@ class MainWindow(QMainWindow):
         except RuntimeError:          # window is being destroyed
             return
         sel = len(self.file_list.selectedItems())
+        self.banner.tell(files=n)
         self.files_count.setText(f"{n}" + (f"  ·  {sel} selected" if sel else ""))
         if self._files_stack is not None:
             self._files_stack.setCurrentIndex(1 if n else 0)
@@ -3289,6 +3485,8 @@ class MainWindow(QMainWindow):
         conflicts = sum(1 for c in ok if c.conflict)
         errors = len(cands) - len(ok)
         subs = sum(len(c.subtitles) for c in ok if not c.conflict)
+        self.banner.tell(ready=ready, check=check, conflicts=conflicts, errors=errors, scanning=self._scanning,
+                         done=max(0, self.pbar.value()), total=self.pbar.maximum())
         if not cands:
             text = "Scanning…" if self._scanning else "Add files, then click Preview."
         else:
@@ -3302,6 +3500,8 @@ class MainWindow(QMainWindow):
             if subs:
                 parts.append(f"{subs} subtitle{'s' if subs != 1 else ''}")
             text = "  ·  ".join(parts)
+            if not self.banner.isHidden():            # a style's header has the counts already
+                text = f"{subs} subtitle{'s' if subs != 1 else ''} will be renamed too" if subs else ""
         self.summary.setText(text)
         self.preview_count.setText(str(len(cands)) if cands else "")
         if self._preview_stack is not None:
@@ -3402,7 +3602,7 @@ class MainWindow(QMainWindow):
             self.cfg.get("show_detected", True),
             self.cfg.get("show_full_path", True),
         )
-        if self.cfg.get("layout", "modern") != self._layout_name:
+        if (self.cfg.get("layout", "modern"), self.cfg.get("style")) != (self._layout_name, self._style_name):
             self._apply_layout()
         else:
             self._apply_layout_options()
@@ -3412,7 +3612,8 @@ class MainWindow(QMainWindow):
         """Settings changed without switching layout: density, file list
         position, details panel, theme, library folder."""
         if self._layout_name == "modern":
-            self.table.set_modern(True, self.cfg.get("density", "comfortable"))
+            self.table.set_modern(True, self.cfg.get("density", "comfortable"), self._look)
+            self.table.animate = self.banner.animate = self.cfg.get("animations", True)
             self._update_panel_orientation()
             self._set_details_visible(self.cfg.get("show_details", True))
         self._apply_theme()
@@ -3440,22 +3641,36 @@ class MainWindow(QMainWindow):
     def _apply_theme(self, pal=None):
         """Style the window with the chosen theme (or with pal, e.g. while the
         Custom theme is being edited)."""
-        pal = pal or palette_for(self.cfg)
-        self.setStyleSheet(app_stylesheet(pal, self.cfg.get("density", "comfortable")))
+        look = self._look
+        if look is not None:                      # a style has its own colours
+            pal = look.colors
+            self.setStyleSheet(looks.window_stylesheet(self.cfg))
+        else:
+            pal = pal or palette_for(self.cfg)
+            self.setStyleSheet(app_stylesheet(pal, self.cfg.get("density", "comfortable")))
+        _shown["look"] = look
         _set_link_color(pal)
         self.table.set_palette(pal)
         self.details.pal = pal
+        if look is not None:
+            self.details.show_candidate(None)     # its hint in the style's colour
         self._update_details()
 
     def _update_theme_menu(self):
         theme = self.cfg.get("theme", "dark")
         for key, act in self.act_theme.items():
             act.setChecked(key == theme)
+            act.setEnabled(self._look is None)
+        self.act_edit_theme.setEnabled(self._look is None)
+        chosen = self._look.key if self._look is not None else "original"
+        for key, act in self.act_style.items():
+            act.setChecked(key == chosen)
 
     def _on_media_type_changed(self):
         self.cfg["media_type"] = self._media_type()
         cfg_save(self.cfg)
         self.seg.setCurrentIndex(self.combo.currentIndex())
+        self.banner.tell(kind=self.combo.currentText())
         self._update_library_label()
 
     def _get_destination(self):
@@ -3733,10 +3948,14 @@ class MainWindow(QMainWindow):
         self._worker = ScanWorker(files, engine, media_type, dst, selected_overrides, episode_overrides)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
-        self._worker.progress.connect(lambda c, t: self.pbar.setValue(c))
+        self._worker.progress.connect(self._on_scan_progress)
         self._worker.candidate_ready.connect(self._on_candidate)
         self._worker.finished.connect(self._on_scan_done)
         self._thread.start()
+
+    def _on_scan_progress(self, done, total):
+        self.pbar.setValue(done)
+        self.banner.tell(done=done, total=total)
 
     def _on_candidate(self, cand):
         row = self._replace_rows.pop(os.path.normcase(str(cand.source)), None) if self._replace_rows else None

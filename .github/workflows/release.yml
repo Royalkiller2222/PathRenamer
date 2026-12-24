@@ -86,17 +86,21 @@ jobs:
         run: >
           python -m PyInstaller --noconfirm --onefile --windowed --name PathRenamer
           --icon newicon.ico --add-data "newicon.ico;."
+          --add-data "looks/fonts;looks/fonts" --add-data "looks/img;looks/img"
           --collect-all guessit --collect-all rebulk --collect-all babelfish
           --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz
           --distpath ../dist main.py
 
-      # Fix Subtitle Timing needs these; without them it would only fail when used
-      - name: Check the video player is in the exe
+      # Fix Subtitle Timing and the styles need these; without them they would only fail when used
+      - name: Check the video player and the fonts are in the exe
         shell: pwsh
         run: |
           $parts = (pyi-archive_viewer -l -b dist/PathRenamer.exe | Out-String)
           foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy") {
             if ($parts -notmatch $part) { throw "$part is missing from PathRenamer.exe" }
+          }
+          foreach ($file in Get-ChildItem src/looks/fonts, src/looks/img -File) {
+            if ($parts -notmatch [regex]::Escape($file.Name)) { throw "$($file.Name) is missing from PathRenamer.exe" }
           }
           "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
 

@@ -136,6 +136,7 @@ DEFAULTS = {
     "use_anidb": True,
     "use_cinemeta": True,
     "use_fingerprint": True,       # a name that finds nothing: ask OpenSubtitles which movie or episode the file is
+    "style": "original",          # "original" or a style of looks/
     "theme": "dark",
     "show_media_info": True,
     "cleanup_empty_folders": True,
