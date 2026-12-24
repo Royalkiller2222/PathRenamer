@@ -104,6 +104,43 @@ jobs:
           }
           "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
 
+      # Starts the finished app once per style and keeps a picture of each
+      - name: Check that the app starts on Windows
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Screen size stays: $_" }
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          $styles = python -c "import sys; sys.path.insert(0, 'src'); import looks; print(*(s[0] for s in looks.STYLES))"
+          foreach ($style in $styles.Split(" ")) {
+            $env:APPDATA = Join-Path $env:RUNNER_TEMP "start-$style"
+            New-Item -ItemType Directory -Force "$env:APPDATA/PathRenamer" | Out-Null
+            Set-Content "$env:APPDATA/PathRenamer/config.json" (@{ style = $style; first_run = $false; check_updates = $false } | ConvertTo-Json)
+            Start-Process dist/PathRenamer.exe
+            $window = $null
+            foreach ($try in 1..40) {
+              Start-Sleep 1
+              $window = Get-Process PathRenamer -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "PathRenamer*"
+              if ($window) { break }
+            }
+            Start-Sleep 2
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+            $picture.Save("$PWD/pictures/$style.png")
+            Get-Process PathRenamer -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 1
+            if (-not $window) { throw "PathRenamer.exe did not open its window (style: $style)" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: pictures-from-windows
+          path: pictures
+          if-no-files-found: ignore
+
       - name: Build installer
         shell: pwsh
         run: |
