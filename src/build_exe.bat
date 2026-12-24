@@ -18,7 +18,7 @@ if exist dist rmdir /s /q dist
 if exist PathRenamer.spec del PathRenamer.spec
 
 echo Building EXE...
-python -m PyInstaller --onefile --windowed --name PathRenamer --icon newicon.ico --add-data "newicon.ico;." --collect-all guessit --collect-all rebulk --collect-all babelfish --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz main.py
+python -m PyInstaller --onefile --windowed --name PathRenamer --icon newicon.ico --add-data "newicon.ico;." --add-data "looks/fonts;looks/fonts" --add-data "looks/img;looks/img" --collect-all guessit --collect-all rebulk --collect-all babelfish --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz main.py
 
 echo.
 echo ============================================

@@ -15,6 +15,7 @@ The Python source is in [`src/`](src/):
 | `src/parser.py` | Reads title, year, season and episode from release names and folders |
 | `src/scanner.py` | Subtitle language/flag detection and Plex subtitle names |
 | `src/themes.py` | Colour themes (palettes) and the stylesheets built from them |
+| `src/looks/` | The window styles (Marquee, Departures, Ink, Mixtape, Dusk) with their fonts and drawings |
 | `src/history.py` | Rename history kept on disk, for undo |
 | `src/mediainfo.py` | Resolution and codecs read from MKV / MP4 / AVI headers |
 | `src/watchscan.py` | Watch folder logic without Qt: which new videos finished arriving |
@@ -36,8 +37,31 @@ The Python source is in [`src/`](src/):
 
 The window has two layouts, chosen in Settings → Appearance → Layout (or
 View → Layout): **Modern** (default; file list and preview side by side, details
-panel, resizable panes that stack on narrow windows) and **Classic** (the
-original 1.2.0 layout). Both use the same theme colours.
+panel, resizable panes that stack on narrow windows) and **Simple** (the
+original 1.2.0 layout; `classic` in the settings and the code). Both work with
+every style.
+
+### Window styles
+
+The Styles menu (`style` in the settings) switches between **Classic**, which is
+`themes.py` and nothing else, and the styles in `src/looks/`. Themes (`theme`)
+belong to Classic only: they are in Styles → Classic, and choosing one switches
+to Classic.
+
+A style is one file with one `Look` (see `base.py`): its colours for every role
+in `themes.ROLES`, its fonts, extra stylesheet rules, and the methods that paint
+its header, panes, empty list and preview rows. `widgets.py` holds the parts
+that call them, `kit.py` the drawing helpers. `main.py` only asks
+`looks.look_for(cfg)`; None means Classic.
+
+To remove a style, delete its file, its line in `looks/__init__.py`, its fonts
+in `looks/fonts` and its key in `tests/test_looks.py`. Someone who had chosen
+it gets Classic.
+
+The fonts are under the SIL Open Font License (the texts are next to them) and
+were cut down to the characters the app needs; other characters come from
+the computer's own fonts. The exe build has to include `looks/fonts` and
+`looks/img` (`--add-data`); the release workflow checks that.
 
 Run from source:
 

@@ -136,13 +136,14 @@ DEFAULTS = {
     "use_anidb": True,
     "use_cinemeta": True,
     "use_fingerprint": True,       # a name that finds nothing: ask OpenSubtitles which movie or episode the file is
-    "theme": "dark",
+    "style": "classic",           # "classic" (it has the themes) or a style of looks/
+    "theme": "dark",               # of the Classic style
     "show_media_info": True,
     "cleanup_empty_folders": True,
     "confirm_rename": True,
     "first_run": True,
     # Window layout (Settings → Appearance → Layout)
-    "layout": "modern",            # "modern" | "classic"
+    "layout": "modern",            # "modern" | "classic" (called Simple in the window)
     "panel_mode": "auto",          # modern: "auto" (by window width) | "side" | "stacked"
     "density": "comfortable",      # modern: "comfortable" | "compact"
     "show_details": True,          # modern: details panel under the preview

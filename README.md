@@ -45,7 +45,8 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Ask Plex, Jellyfin, Emby or Kodi to scan, so new files show up in seconds
 - Runs in the tray and can start with Windows; a Docker version runs on servers and NAS boxes
 - Updates itself: when a new version is out, one click installs it
-- Presets, a Modern or Classic layout, and Dark, Emerald, Midnight, Light or your own Custom theme
+- Six window styles: Classic (with Dark, Emerald, Midnight, Light or your own Custom theme), Marquee, Departures, Ink, Mixtape and Dusk
+- Presets, and a Modern or Simple layout
 
 ## Fix subtitle timing
 
