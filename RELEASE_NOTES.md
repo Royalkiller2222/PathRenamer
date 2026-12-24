@@ -1,11 +1,17 @@
-PathRenamer 1.9.0 has a built-in player that fixes subtitles that come too early or too late, and it can work out files whose name says nothing, like `3f2a9c7e5b1d.mkv`.
+PathRenamer 1.10.0 can look six different ways. There's a new **Styles** menu at the top of the window.
 
-- **Fix Subtitle Timing**: right-click a video, or use the Tools menu. It plays the video with its subtitles. **Fix Automatically** listens for where people talk and lines the subtitles up, or you move them with a slider. Free, and nothing leaves your PC.
-- **Safe to try**: if it isn't sure, it changes nothing. After saving, Undo puts the old timing back.
-- **Found by their fingerprint**: when a name finds nothing, PathRenamer asks OpenSubtitles which movie or episode subtitles were made for that exact file. It works when someone has uploaded subtitles for the file.
-- **Never renamed without you**: people sometimes upload subtitles for the wrong video, so these files always say **Check**.
-- **Private**: only a number made from the file is sent, not its name. You can turn it off under Settings → API Keys.
-- **One question per title**: files without real names in one folder are no longer asked about all at once.
-- **Bigger download**: the app now contains a video player.
+- **Classic** (Ctrl+1): the look you know, and still the default. The themes (Dark, Emerald, Midnight, Light and your own Custom theme) are now in Styles → Classic.
+- **Marquee** (Ctrl+2): an old cinema front with a lit sign. Your files are the tickets.
+- **Departures** (Ctrl+3): an airport board. The letters flip until the new name is there.
+- **Ink** (Ctrl+4): a black and white manga page with sound effects drawn in.
+- **Mixtape** (Ctrl+5): a shelf of tapes, with the new names handwritten.
+- **Dusk** (Ctrl+6): a calm evening sky, with a ring that fills up as files are found.
 
-Install with **PathRenamer-Setup-1.9.0.exe**, or click **Update to 1.9.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.
+Each new style has its own fonts and works in every window. Switching keeps your files, preview and settings. All of them are free. They move a little; you can turn that off with **Smooth animations** in Settings → Appearance.
+
+Also changed:
+
+- The Classic window layout is now called **Simple** (View → Layout). If you use it, you keep it.
+- In Rename History, Enter closes the window instead of asking to clear the history.
+
+Install with **PathRenamer-Setup-1.10.0.exe**, or click **Update to 1.10.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d` (nothing changes there; it has no window).

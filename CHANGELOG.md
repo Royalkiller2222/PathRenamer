@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0
 
 - New menu **Styles** (Ctrl+1 to Ctrl+6, also Settings → Appearance), with five
   new window styles: **Marquee** (an old cinema front, files as tickets),
