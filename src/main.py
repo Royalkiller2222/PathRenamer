@@ -3264,6 +3264,7 @@ class MainWindow(QMainWindow):
         if low != self._low:
             self._low = low
             self.details.setVisible(not low and self.cfg.get("show_details", True))
+            self._update_details()
 
     def _set_style(self, key):
         if key == self._style_name:

@@ -133,6 +133,8 @@ def test_switching_keeps_everything(main, qapp, make_window, tmp_path):
         return ([[t.item(r, c).text() if t.item(r, c) else "" for c in range(t.columnCount())] for r in range(t.rowCount())],
                 w.file_list.count(), w.btn_preview.text(), w.btn_rename.text(), w.btn_undo.text(), w.btn_remove.text(),
                 w.summary.text(), w.styleSheet(), w.btn_rename.isEnabled())
+    w.table.selectRow([row[0] for row in state()[0]].index(files[1].name))
+    qapp.processEvents()
     before = state()
     assert len(before[0]) == 2 and w.banner.isHidden()
     for key in KEYS:
@@ -142,6 +144,7 @@ def test_switching_keeps_everything(main, qapp, make_window, tmp_path):
         assert not w.banner.isHidden() and w.act_style[key].isChecked()
         assert not any(a.isEnabled() for a in w.act_theme.values())
         assert make_window.saved["style"] == key
+        assert "Alien.1979" in w.details.body.text()          # of the selected row
         assert not w.grab().isNull()
     w._set_style("original")
     qapp.processEvents()
@@ -166,6 +169,22 @@ def test_layouts_and_low_windows(main, qapp, make_window, key):
     assert w.btn_preview.text().strip() == "Preview Renames"
     w._set_layout("modern")
     assert not w.banner.isHidden() and w.btn_preview.text().strip() == "Preview"
+
+
+def test_details_are_right_when_the_window_grows(main, qapp, make_window, tmp_path):
+    files = [tmp_path / "Heat.1995.mkv", tmp_path / "Alien.1979.mkv"]
+    for f in files:
+        f.write_bytes(b"x")
+    w = make_window(style="ink", animations=False)
+    w.resize(760, 600)
+    w.show()
+    run_preview(main, w, files)
+    qapp.processEvents()
+    assert w.details.isHidden()
+    w.table.selectRow(1)
+    w.resize(1300, 860)
+    qapp.processEvents()
+    assert not w.details.isHidden() and w.table.get_cands()[1].source.name in w.details.body.text()
 
 
 def test_choosing_a_style_in_the_settings(main, qapp, make_window):
