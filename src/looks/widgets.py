@@ -1,5 +1,5 @@
 """The parts of the window that a style draws: background, panes, header and
-the preview's rows. (The Original style uses none of these.)"""
+the preview's rows. (The Classic style uses none of these.)"""
 import time
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer

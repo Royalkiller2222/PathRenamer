@@ -1,6 +1,6 @@
 """The styles of the window (Settings → Appearance → Style).
 
-"Original" is the plain look with the colour themes of themes.py. Every other
+"Classic" is the plain look with the colour themes of themes.py. Every other
 style brings its own colours, fonts, header, rows and buttons: one file each in
 this folder. To remove a style, delete its file and its line below (and its
 fonts in looks/fonts)."""
@@ -13,12 +13,12 @@ from looks.marquee import Marquee
 from looks.mixtape import Mixtape
 
 LOOKS = {look.key: look for look in (Marquee(), Departures(), Ink(), Mixtape(), Dusk())}
-STYLES = [("original", "Original", "The plain look, with your choice of color theme.")] + \
+STYLES = [("classic", "Classic", "The plain look, with your choice of theme.")] + \
          [(look.key, look.name, look.note) for look in LOOKS.values()]
 
 
 def look_for(cfg):
-    """The style chosen in the settings; None is the Original look."""
+    """The style chosen in the settings; None is the Classic look."""
     look = LOOKS.get(cfg.get("style"))
     if look is not None:
         look.load()

@@ -135,7 +135,7 @@ QMenu::item:selected{background:%(accent)s;color:%(on_accent)s}
 QMenu::item:disabled{color:%(disabled_text)s;background:transparent}
 QMenu::separator{height:1px;background:%(border)s;margin:5px 8px}
 QMenu::indicator{width:12px;height:12px;left:9px}
-QMenu::indicator:checked{background:%(accent)s;border:2px solid %(accent)s;border-radius:3px;image:url("%(check)s")}
+QMenu::indicator:checked{background:%(accent)s;border:1px solid %(accent)s;border-radius:3px;image:url("%(check)s")}
 QMenu::indicator:unchecked{border:1px solid %(border)s;border-radius:3px}
 QLineEdit,QComboBox,QAbstractSpinBox{background:%(field)s;border:%(bw)spx solid %(border)s;border-radius:%(r)spx;padding:%(input_pad)s;color:%(text)s;selection-background-color:%(accent)s;selection-color:%(on_accent)s}
 QTextEdit,QTextBrowser{background:%(field)s;border:%(bw)spx solid %(border)s;border-radius:%(r)spx;color:%(text)s}

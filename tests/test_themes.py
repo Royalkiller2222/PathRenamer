@@ -70,7 +70,7 @@ def test_custom_theme_editor(main, qapp, tmp_path):
 def test_choosing_custom_theme_in_the_window(main, make_window, monkeypatch):
     w = make_window(theme="dark")
     assert [a.text() for a in w.act_theme.values()] == [
-        "Dark Theme", "Emerald Theme", "Midnight Theme", "Light Theme", "Custom Theme"]
+        "Dark", "Emerald", "Midnight", "Light", "Custom"]
 
     def fake_exec(self):
         self.set_color("bg", "#2b1f3a")

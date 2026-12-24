@@ -40,9 +40,9 @@ def contrast(a, b):
 
 
 def test_the_settings_offer_every_style(looks):
-    assert [key for key, _, _ in looks.STYLES] == ["original"] + KEYS
+    assert [key for key, _, _ in looks.STYLES] == ["classic"] + KEYS
     assert all(name and note for _, name, note in looks.STYLES)
-    assert core.DEFAULTS["style"] == "original"
+    assert core.DEFAULTS["style"] == "classic"
     assert looks.look_for({}) is None and looks.look_for({"style": "a style that was removed"}) is None
 
 
@@ -142,14 +142,50 @@ def test_switching_keeps_everything(main, qapp, make_window, tmp_path):
         qapp.processEvents()
         assert w.table.rowCount() == 2 and w.file_list.count() == 2
         assert not w.banner.isHidden() and w.act_style[key].isChecked()
-        assert not any(a.isEnabled() for a in w.act_theme.values())
+        assert not any(a.isChecked() for a in w.act_theme.values())
         assert make_window.saved["style"] == key
         assert "Alien.1979" in w.details.body.text()          # of the selected row
         assert not w.grab().isNull()
-    w._set_style("original")
+    w._set_style("classic")
     qapp.processEvents()
     assert state() == before and w.banner.isHidden()
-    assert all(a.isEnabled() for a in w.act_theme.values())
+    assert w.act_theme["dark"].isChecked()
+
+
+def test_the_themes_are_inside_classic(main, qapp, make_window, monkeypatch):
+    w = make_window(style="marquee", animations=False)
+    w.show()
+    w.activateWindow()
+    qapp.processEvents()
+    bar = {a.text(): a.menu() for a in w.menuBar().actions()}
+    styles = {a.text(): a for a in bar["Styles"].actions()}
+    assert list(styles) == ["Classic", "Marquee", "Departures", "Ink", "Mixtape", "Dusk"]
+    assert [a.text() for a in styles["Classic"].menu().actions() if not a.isSeparator()] == [
+        "Dark", "Emerald", "Midnight", "Light", "Custom", "Edit Custom Theme…"]
+    assert all(a.menu() is None for name, a in styles.items() if name != "Classic")
+    assert [name for name, a in styles.items() if a.isChecked()] == ["Marquee"]
+
+    w.act_theme["light"].trigger()               # a theme brings Classic with it
+    assert (w.cfg["style"], w.cfg["theme"]) == ("classic", "light") and w.banner.isHidden()
+    assert [name for name, a in styles.items() if a.isChecked()] == ["Classic"]
+    assert w.act_theme["light"].isChecked() and "#0b100b" not in w.styleSheet()
+
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    for number, key in enumerate(["classic"] + KEYS, 1):
+        QTest.keyClick(w, Qt.Key(ord(str(number))), Qt.KeyboardModifier.ControlModifier)
+        assert w.cfg["style"] == key and w.act_style[key].isChecked()
+    QTest.keyClick(w, Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(w, Qt.Key.Key_F12)            # or Qt thinks Ctrl is still down, also in the next test
+    assert (w.cfg["style"], w.cfg["theme"]) == ("classic", "light")          # the theme from before
+
+    # making a custom theme shows Classic; Cancel goes back to the style from before
+    w._set_style("ink")
+    seen = []
+    monkeypatch.setattr(main.CustomThemeDialog, "exec", lambda self: seen.append(w.cfg["style"]) or False)
+    w.act_theme["custom"].trigger()
+    assert seen == ["classic"] and w.act_style["ink"].isChecked() and not w.banner.isHidden()
+    assert not any(a.isChecked() for a in w.act_theme.values()) and w.cfg["theme"] == "light"
 
 
 @pytest.mark.parametrize("key", KEYS)
@@ -191,9 +227,9 @@ def test_choosing_a_style_in_the_settings(main, qapp, make_window):
     w = make_window(theme="custom", custom_theme={"name": "Mine", "base": "dark", "colors": {"accent": "#ff0000"}})
     mine = dict(w.cfg["custom_theme"])
     d = main.SettingsDialog(w.cfg, w, page="Appearance")
-    assert d.style_combo.currentData() == "original" and d.theme_combo.isEnabled()
+    assert d.style_combo.currentData() == "classic" and not d.theme_combo.isHidden()
     d.style_combo.setCurrentIndex(d.style_combo.findData("dusk"))
-    assert not d.theme_combo.isEnabled() and "color scheme" in d.style_note.text()
+    assert d.theme_combo.isHidden()                 # themes are only for Classic
     d._save()
     assert d.cfg["style"] == "dusk"
     assert (d.cfg["theme"], d.cfg["custom_theme"]) == ("custom", mine)       # kept for later

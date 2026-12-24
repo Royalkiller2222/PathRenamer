@@ -37,22 +37,26 @@ The Python source is in [`src/`](src/):
 
 The window has two layouts, chosen in Settings → Appearance → Layout (or
 View → Layout): **Modern** (default; file list and preview side by side, details
-panel, resizable panes that stack on narrow windows) and **Classic** (the
-original 1.2.0 layout). Both use the same theme colours.
+panel, resizable panes that stack on narrow windows) and **Simple** (the
+original 1.2.0 layout; `classic` in the settings and the code). Both work with
+every style.
 
 ### Window styles
 
-View → Style (`style` in the settings) switches between **Original**, which is
-`themes.py` and nothing else, and the styles in `src/looks/`. A style is one
-file with one `Look` (see `base.py`): its colours for every role in
-`themes.ROLES`, its fonts, extra stylesheet rules, and the methods that paint
+The Styles menu (`style` in the settings) switches between **Classic**, which is
+`themes.py` and nothing else, and the styles in `src/looks/`. Themes (`theme`)
+belong to Classic only: they are in Styles → Classic, and choosing one switches
+to Classic.
+
+A style is one file with one `Look` (see `base.py`): its colours for every role
+in `themes.ROLES`, its fonts, extra stylesheet rules, and the methods that paint
 its header, panes, empty list and preview rows. `widgets.py` holds the parts
 that call them, `kit.py` the drawing helpers. `main.py` only asks
-`looks.look_for(cfg)`; None means Original.
+`looks.look_for(cfg)`; None means Classic.
 
 To remove a style, delete its file, its line in `looks/__init__.py`, its fonts
 in `looks/fonts` and its key in `tests/test_looks.py`. Someone who had chosen
-it gets Original.
+it gets Classic.
 
 The fonts are under the SIL Open Font License (the texts are next to them) and
 were cut down to the characters the app needs; other characters come from

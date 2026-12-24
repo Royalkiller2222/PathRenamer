@@ -511,13 +511,13 @@ class SettingsDialog(QDialog):
         L = QVBoxLayout(w)
         L.setContentsMargins(10, 10, 10, 10)
 
-        grp = QGroupBox("Style and Colors")
+        grp = QGroupBox("Style")
         gl = QFormLayout(grp)
         self.style_combo = QComboBox()
         for key, name, _ in looks.STYLES:
             self.style_combo.addItem(name, key)
         self.style_combo.setCurrentIndex(max(0, self.style_combo.findData(self.cfg.get("style"))))
-        gl.addRow("Window Style:", self.style_combo)
+        gl.addRow("Style:", self.style_combo)
         self.style_note = _note_label("")
         gl.addRow(self.style_note)
 
@@ -533,22 +533,20 @@ class SettingsDialog(QDialog):
         btn_custom.setToolTip("Choose every color of the Custom theme yourself")
         btn_custom.clicked.connect(self._edit_custom_theme)
         theme_row.addWidget(btn_custom)
-        gl.addRow("Color Scheme:", theme_row)
+        gl.addRow("Classic Theme:", theme_row)
         L.addWidget(grp)
 
         def _style_chosen(index):
-            _, name, note = looks.STYLES[index]
-            original = self.style_combo.itemData(index) == "original"
-            self.style_note.setText(note if original else f"{note} It has its own colors, so the color scheme below isn't used.")
-            for w in (self.theme_combo, btn_custom):
-                w.setEnabled(original)
+            key, _, note = looks.STYLES[index]
+            self.style_note.setText(note)
+            gl.setRowVisible(theme_row, key == "classic")     # the other styles have their own colours
         self.style_combo.currentIndexChanged.connect(_style_chosen)
         _style_chosen(self.style_combo.currentIndex())
 
         grp_layout = QGroupBox("Layout")
         fl = QFormLayout(grp_layout)
         self.layout_combo = QComboBox()
-        self.layout_combo.addItems(["Modern — side-by-side panes", "Classic — original layout"])
+        self.layout_combo.addItems(["Modern — side-by-side panes", "Simple — files above, preview below"])
         self.layout_combo.setCurrentIndex(LAYOUTS.index(self.cfg.get("layout", "modern"))
                                           if self.cfg.get("layout") in LAYOUTS else 0)
         fl.addRow("Window layout:", self.layout_combo)
@@ -2697,7 +2695,7 @@ class MainWindow(QMainWindow):
         self._scanning = False
         self._layout_name = None
         self._style_name = None
-        self._look = None             # the style's drawings; None for the Original style
+        self._look = None             # the style's drawings; None for the Classic style
         self._low = False             # a style in a window too low for the details panel
         self._anims = {}              # running panel animations by kind
         self._replace_rows = {}       # rows being re-matched in place
@@ -2795,39 +2793,16 @@ class MainWindow(QMainWindow):
         em.addAction(act_hist)
 
         vm = mb.addMenu("View")
-        sm = vm.addMenu("Style")
-        style_group = QActionGroup(self); style_group.setExclusive(True)
-        self.act_style = {}
-        for i, (key, name, note) in enumerate(looks.STYLES, 1):
-            act = QAction(name, self); act.setCheckable(True)
-            act.setShortcut(QKeySequence(f"Ctrl+{i}"))
-            act.setToolTip(note)
-            act.triggered.connect(lambda _=False, k=key: self._set_style(k))
-            style_group.addAction(act); sm.addAction(act)
-            self.act_style[key] = act
-        sm.setToolTipsVisible(True)
-        vm.addSeparator()
-        theme_group = QActionGroup(self); theme_group.setExclusive(True)
-        self.act_theme = {}
-        for key, label in THEME_NAMES:
-            act = QAction(f"{label} Theme", self); act.setCheckable(True)
-            act.setChecked(self.cfg.get("theme", "dark") == key)
-            act.triggered.connect(lambda _=False, k=key: self._set_theme(k))
-            theme_group.addAction(act); vm.addAction(act)
-            self.act_theme[key] = act
-        self.act_edit_theme = QAction("Edit Custom Theme…", self)
-        self.act_edit_theme.triggered.connect(self._edit_custom_theme)
-        vm.addAction(self.act_edit_theme)
+        self._build_styles_menu(mb.addMenu("Styles"))
 
         self.presets_menu = QMenu("Presets", self)
         self.presets_menu.aboutToShow.connect(self._fill_presets_menu)
         mb.addMenu(self.presets_menu)
 
-        vm.addSeparator()
         lm = vm.addMenu("Layout")
         group = QActionGroup(self); group.setExclusive(True)
         self.act_layout = {}
-        for key, label in (("modern", "Modern"), ("classic", "Classic")):
+        for key, label in (("modern", "Modern"), ("classic", "Simple")):
             act = QAction(label, self); act.setCheckable(True)
             act.triggered.connect(lambda _=False, k=key: self._set_layout(k))
             group.addAction(act); lm.addAction(act)
@@ -2878,6 +2853,35 @@ class MainWindow(QMainWindow):
         act = QAction("About PathRenamer", self)
         act.triggered.connect(lambda: self._settings("About"))
         hm.addAction(act)
+
+    def _build_styles_menu(self, menu):
+        """Styles → each style; Classic is a menu of its own, with the themes."""
+        menu.setToolTipsVisible(True)
+        style_group = QActionGroup(self); style_group.setExclusive(True)
+        self.act_style = {}
+        for i, (key, name, note) in enumerate(looks.STYLES, 1):
+            if key == "classic":
+                themes_menu = menu.addMenu(name)
+                act = themes_menu.menuAction()
+            else:
+                act = QAction(name, self); menu.addAction(act)
+            act.setCheckable(True)
+            act.setShortcut(QKeySequence(f"Ctrl+{i}"))
+            act.setToolTip(note)
+            act.triggered.connect(lambda _=False, k=key: self._set_style(k))
+            style_group.addAction(act)
+            self.act_style[key] = act
+        theme_group = QActionGroup(self); theme_group.setExclusive(True)
+        self.act_theme = {}
+        for key, label in THEME_NAMES:
+            act = QAction(label, self); act.setCheckable(True)
+            act.triggered.connect(lambda _=False, k=key: self._set_theme(k))
+            theme_group.addAction(act); themes_menu.addAction(act)
+            self.act_theme[key] = act
+        themes_menu.addSeparator()
+        act = QAction("Edit Custom Theme…", self)
+        act.triggered.connect(self._edit_custom_theme)
+        themes_menu.addAction(act)
 
     # ── Widgets (made once; each layout arranges them) ───────────────
     def _create_widgets(self):
@@ -3053,6 +3057,7 @@ class MainWindow(QMainWindow):
         self.pbar.setVisible(self._scanning)       # setParent() hides widgets
         self._on_match_mode_changed(animate=False)
         self._apply_theme()
+        self._update_theme_menu()
         self._update_layout_menu()
         self._update_files_ui()
         self._update_summary()
@@ -3272,7 +3277,6 @@ class MainWindow(QMainWindow):
         self.cfg["style"] = key
         cfg_save(self.cfg)
         self._apply_layout()
-        self._update_theme_menu()
 
     def _panel_orientation(self):
         mode = self.cfg.get("panel_mode", "auto")
@@ -3607,7 +3611,6 @@ class MainWindow(QMainWindow):
             self._apply_layout()
         else:
             self._apply_layout_options()
-        self._update_theme_menu()
 
     def _apply_layout_options(self):
         """Settings changed without switching layout: density, file list
@@ -3618,24 +3621,31 @@ class MainWindow(QMainWindow):
             self._update_panel_orientation()
             self._set_details_visible(self.cfg.get("show_details", True))
         self._apply_theme()
+        self._update_theme_menu()
         self._update_layout_menu()
         self._update_library_label()
         self._update_summary()
 
     def _set_theme(self, theme):
+        """Themes belong to the Classic style, so choosing one also chooses Classic."""
         if theme == "custom" and not self.cfg.get("custom_theme"):
             return self._edit_custom_theme()     # nothing to show yet: make it first
         self.cfg["theme"] = theme
         cfg_save(self.cfg)
+        self._set_style("classic")
         self._apply_theme()
         self._update_theme_menu()
 
     def _edit_custom_theme(self):
+        before = self._style_name
+        self._set_style("classic")               # to see the colours while choosing them
         dlg = CustomThemeDialog(self.cfg, self, preview=self._apply_theme)
         if dlg.exec():
             self.cfg["custom_theme"] = dlg.result_theme()
             self.cfg["theme"] = "custom"
             cfg_save(self.cfg)
+        else:
+            self._set_style(before)
         self._apply_theme()
         self._update_theme_menu()
 
@@ -3658,14 +3668,12 @@ class MainWindow(QMainWindow):
         self._update_details()
 
     def _update_theme_menu(self):
-        theme = self.cfg.get("theme", "dark")
-        for key, act in self.act_theme.items():
-            act.setChecked(key == theme)
-            act.setEnabled(self._look is None)
-        self.act_edit_theme.setEnabled(self._look is None)
-        chosen = self._look.key if self._look is not None else "original"
+        chosen = self._look.key if self._look is not None else "classic"
         for key, act in self.act_style.items():
             act.setChecked(key == chosen)
+        theme = self.cfg.get("theme", "dark") if chosen == "classic" else None
+        for key, act in self.act_theme.items():
+            act.setChecked(key == theme)
 
     def _on_media_type_changed(self):
         self.cfg["media_type"] = self._media_type()

@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- Five new window styles to try, under View → Style (Ctrl+1 to Ctrl+6) and
-  Settings → Appearance: **Marquee** (an old cinema front, files as tickets),
+- New menu **Styles** (Ctrl+1 to Ctrl+6, also Settings → Appearance), with five
+  new window styles: **Marquee** (an old cinema front, files as tickets),
   **Departures** (an airport board whose letters flip into place), **Ink** (a
   manga page), **Mixtape** (tapes with handwritten labels) and **Dusk** (an
   evening sky with a progress ring). Each has its own fonts, colors, header and
-  preview rows. **Original** is the look from before, unchanged, and stays the
-  default.
+  preview rows.
+- The look from before is the style **Classic**, unchanged and still the default.
+  The themes (Dark, Emerald, Midnight, Light, Custom) belong to it and moved
+  from View to Styles → Classic. Choosing one switches to Classic.
+- The Classic layout is now called **Simple** (View → Layout), so that only one
+  thing is called Classic. The setting is kept.
 - In Rename History, Enter now closes the window instead of asking to clear
   the history.
 
