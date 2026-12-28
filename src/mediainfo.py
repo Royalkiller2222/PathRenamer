@@ -9,11 +9,20 @@ name built from the file reads the same as one built from a release name.
 """
 import io
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 _MAX_HEADER = 32 * 1024 * 1024        # never load more than this (an MP4 index)
+
+
+@dataclass
+class SubtitleTrack:
+    """Subtitles stored inside the video."""
+    language: str = ""                    # as the file writes it: "eng", "en-US"; "" when it doesn't say
+    name: str = ""
+    forced: bool = False
+    pictures: bool = False                # drawn (Blu-ray, DVD): there is no text in them
 
 
 @dataclass
@@ -24,6 +33,7 @@ class MediaInfo:
     audio_codec: str = ""
     audio_channels: str = ""
     minutes: float = 0                    # how long the video is; 0 when the file doesn't say
+    subtitles: List[SubtitleTrack] = field(default_factory=list)      # inside the video, in its order
 
     @property
     def resolution(self) -> str:
@@ -256,7 +266,8 @@ def _mkv_tracks(data: bytes):
         if eid != 0xAE:                              # TrackEntry
             continue
         t = {"type": 0, "codec": "", "default": 1, "enabled": 1, "private": b"",
-             "width": 0, "height": 0, "channels": 1}
+             "width": 0, "height": 0, "channels": 1, "forced": 0, "name": "", "language": "eng"}
+        spoken = ""                                  # the newer way to write the language
         for cid, value in _children(entry):
             if cid == 0x83:
                 t["type"] = _uint(value)
@@ -268,6 +279,14 @@ def _mkv_tracks(data: bytes):
                 t["enabled"] = _uint(value)
             elif cid == 0x63A2:
                 t["private"] = value
+            elif cid == 0x55AA:
+                t["forced"] = _uint(value)
+            elif cid == 0x536E:
+                t["name"] = value.decode("utf-8", "replace").rstrip("\x00")
+            elif cid == 0x22B59C:                    # (not written at all when it is English)
+                t["language"] = value.decode("ascii", "replace").rstrip("\x00")
+            elif cid == 0x22B59D:
+                spoken = value.decode("ascii", "replace").rstrip("\x00")
             elif cid == 0xE0:                        # Video
                 for vid, v in _children(value):
                     if vid == 0xB0:
@@ -278,6 +297,10 @@ def _mkv_tracks(data: bytes):
                 for aid, v in _children(value):
                     if aid == 0x9F:
                         t["channels"] = _uint(v)
+        if t["type"] == 0x11:                        # (listed even when turned off: players count them all)
+            language = spoken or t["language"]
+            info.subtitles.append(SubtitleTrack("" if language == "und" else language, t["name"], bool(t["forced"]),
+                                                not t["codec"].startswith(("S_TEXT", "S_ASS", "S_SSA", "D_WEBVTT"))))
         if not t["enabled"]:
             continue
         if t["type"] == 1 and video is None:
@@ -415,6 +438,17 @@ def _ac3_channels(acmod, lfe, extra=0):
     return f"{_AC3_ACMOD[acmod] + extra}.{1 if lfe else 0}"
 
 
+def _mp4_language(moov, start, end):
+    """"eng": three letters of five bits in the track's media header."""
+    mdhd = _find(moov, start, end, b"mdia", b"mdhd")
+    at = mdhd[0] + (32 if moov[mdhd[0]] == 1 else 20) if mdhd else None
+    if at is None or at + 2 > mdhd[1]:
+        return ""
+    code = struct.unpack_from(">H", moov, at)[0]
+    text = "".join(chr((code >> n & 31) + 0x60) for n in (10, 5, 0))
+    return text if text.isalpha() and text != "und" else ""
+
+
 def _mp4_moov(moov: bytes):
     info = MediaInfo()
     have_video = have_audio = False
@@ -425,9 +459,6 @@ def _mp4_moov(moov: bytes):
             info.minutes = length / scale / 60 if scale else 0
         if kind != b"trak":
             continue
-        tkhd = _find(moov, s, e, b"tkhd")
-        if tkhd and not moov[tkhd[0] + 3] & 1:       # track disabled
-            continue
         hdlr = _find(moov, s, e, b"mdia", b"hdlr")
         handler = moov[hdlr[0] + 8:hdlr[0] + 12] if hdlr else b""
         stsd = _find(moov, s, e, b"mdia", b"minf", b"stbl", b"stsd")
@@ -437,6 +468,11 @@ def _mp4_moov(moov: bytes):
         if entry is None:
             continue
         fmt, es, ee = entry
+        if handler in (b"sbtl", b"subt", b"text", b"clcp", b"subp"):       # (all but one are usually turned off)
+            info.subtitles.append(SubtitleTrack(_mp4_language(moov, s, e), pictures=fmt == b"mp4s"))
+        tkhd = _find(moov, s, e, b"tkhd")
+        if tkhd and not moov[tkhd[0] + 3] & 1:       # track disabled
+            continue
         if handler == b"vide" and not have_video:
             have_video = True
             info.width, info.height = struct.unpack_from(">HH", moov, es + 24)

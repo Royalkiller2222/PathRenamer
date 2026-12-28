@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Test Subtitles** (the ▶ button above the preview, Ctrl+T, or double-click a
+  file in the list) replaces Fix Subtitle Timing. The window now tells you by
+  itself whether the subtitles fit, usually within seconds, with one button to
+  fix them. New in it:
+  - The subtitles are shown in the picture, also in full screen (F).
+  - Two rows show where people talk and where the subtitles are. Drag them to
+    where they belong; they all move together.
+  - Buttons and keys to move all subtitles by 1 or 0.1 seconds (G and H).
+  - Subtitles inside the video can be watched, and its sound track chosen.
+- **Test All Subtitles** (Tools, Ctrl+Shift+T): checks every video in the list or
+  in a folder, one after the other, and fixes all that are off with one click and
+  one undo.
+- Subtitles PathRenamer downloads are checked in the background and moved when
+  they clearly don't fit the video. Settings → Subtitles turns this off.
+- Right-click in the file list: Test Subtitles, Show in Folder, Remove.
+- Fixed: closing the video window, or jumping around in a video, could freeze
+  PathRenamer.
+
 ## 1.10.0
 
 - New menu **Styles** (Ctrl+1 to Ctrl+6, also Settings → Appearance), with five

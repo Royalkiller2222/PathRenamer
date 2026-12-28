@@ -149,6 +149,7 @@ DEFAULTS = {
     "show_details": True,          # modern: details panel under the preview
     "animations": True,            # modern: smooth panel animations
     "files_ratio": 0.3,            # modern: share of the window for the file list
+    "player_volume": 80,           # of the Test Subtitles window
     "rename_action": "move",       # "move" | "copy" | "hardlink" (keeps torrents seeding)
     "read_media_info": True,       # fill {res} {vc} {c} {ach} from the video when the name lacks them
     "presets": {},                 # name -> saved settings (PRESET_KEYS)
@@ -173,6 +174,7 @@ DEFAULTS = {
     "subs_languages": "English",
     "subs_auto": False,            # Pro: download missing subtitles after renaming
     "subs_hearing_impaired": False,
+    "subs_fix_timing": True,       # move downloaded subtitles that don't fit the video (needs the window)
     "opensubtitles_api_key": "",   # the user's own key (releases have one built in)
     "opensubtitles_username": "",
     "opensubtitles_password": "",  # encrypted
@@ -737,20 +739,34 @@ class Renamer:
         return result
 
     def save_subtitle(self, path, data):
-        """Give a subtitle new content (its new timing). The version before is
-        kept in the settings folder, so this can be undone like a rename."""
-        path = Path(path)
+        """Give a subtitle new content (its new timing); see save_subtitles."""
+        for _, error in self.save_subtitles([(path, data)]):
+            raise error
+
+    def save_subtitles(self, files):
+        """New content (new timing) for subtitles: [(path, data)]. The versions
+        before are kept in the settings folder, so this can be undone like a
+        rename, all in one step. Returns [(path, OSError)] for the ones that
+        couldn't be written; those stay as they were."""
         folder = (self.history.path.parent if self.history.path else Path(tempfile.gettempdir())) / "subtitle originals"
-        folder.mkdir(parents=True, exist_ok=True)
-        # The name says what the subtitle is now, so undo can tell if it was changed since
-        kept = folder / f"{uuid.uuid4().hex[:8]}-{_fingerprint(data)}{path.suffix}"
-        shutil.copy2(str(path), str(kept))
-        write_atomic(path, data)
-        try:
-            self.history.add([(kept, path, "timing")])
-        except OSError as e:                      # (it can still be undone until the app is closed)
-            log.warning(f"Could not save the rename history: {e}")
-        if self.history.path:                     # originals of changes that left the history
+        done, failed = [], []
+        for path, data in files:
+            path = Path(path)
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                # The name says what the subtitle is now, so undo can tell if it was changed since
+                kept = folder / f"{uuid.uuid4().hex[:8]}-{_fingerprint(data)}{path.suffix}"
+                shutil.copy2(str(path), str(kept))
+                write_atomic(path, data)
+                done.append((kept, path, "timing"))
+            except OSError as e:
+                failed.append((path, e))
+        if done:
+            try:
+                self.history.add(done)
+            except OSError as e:                      # (it can still be undone until the app is closed)
+                log.warning(f"Could not save the rename history: {e}")
+        if self.history.path and folder.exists():     # originals of changes that left the history
             used = {op["src"] for b in self.history.batches() for op in b["ops"]}
             for old in folder.iterdir():
                 if str(old) not in used:
@@ -758,6 +774,7 @@ class Renamer:
                         old.unlink()
                     except OSError:
                         pass
+        return failed
 
     def can_undo(self):
         return self.history.last_undoable() is not None

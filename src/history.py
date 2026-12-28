@@ -93,7 +93,8 @@ def describe(batch):
     """'3 files moved to D:/Plex/Movies' for lists."""
     n = len(batch["ops"])
     if all(op.get("method") == "timing" for op in batch["ops"]):
-        return f"New timing for {', '.join(Path(op['dst']).name for op in batch['ops'])}"
+        return f"New timing for {n} subtitles" if n > 2 else \
+            f"New timing for {', '.join(Path(op['dst']).name for op in batch['ops'])}"
     methods = {op.get("method", "move") for op in batch["ops"]}
     methods.discard("download")                    # downloaded subtitles ride along
     verb = {"move": "moved", "copy": "copied", "hardlink": "hard-linked"}

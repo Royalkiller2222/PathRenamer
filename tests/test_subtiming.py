@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from subtiming import FILM, PAL, Cue, SubtitleFile, TimingError, find_timing, write_atomic
+from subtiming import (FILM, PAL, Cue, SubtitleFile, Timing, TimingError, early_timing, find_timing, write_atomic)
 
 SRT = ("1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i> there.\r\n\r\n"
        "2\r\n00:01:00,250 --> 00:01:02,000\r\n[door slams]\r\n\r\n"
@@ -165,3 +165,19 @@ def test_too_little_to_go_by():
     assert find_timing(heard(lines), cues(lines[:5])) is None
     assert find_timing(bytes(6000), cues(lines)) is None
     assert find_timing(heard(lines), [Cue(c.start, c.end, "[music]", False) for c in cues(lines)]) is None
+
+
+def test_an_early_answer_only_when_it_is_clear():
+    pytest.importorskip("numpy")
+    lines = talk(1)
+    speech, subs = heard(lines), cues(lines, 7.4)
+    assert early_timing(speech[:4 * 60 * 100], subs) is None                 # not enough heard
+    early = early_timing(speech[:15 * 60 * 100], subs)
+    assert early.shift == pytest.approx(7.4, abs=0.4) and early.speed == 1.0
+    assert early_timing(speech[:15 * 60 * 100], cues(talk(3))) is None       # another film
+
+
+def test_does_the_file_fit_as_it_is():
+    subs = [Cue(10, 12, "a"), Cue(5400, 5402, "b")]
+    assert Timing(0.2, 1.0, 9).fits(subs) and not Timing(0.3, 1.0, 9).fits(subs)
+    assert not Timing(0.0, FILM / 24, 9).fits(subs)                          # 5 seconds off at the end

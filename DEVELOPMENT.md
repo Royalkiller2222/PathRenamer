@@ -24,7 +24,8 @@ The Python source is in [`src/`](src/):
 | `src/plex.py` | Plex scans and Sign in with Plex |
 | `src/opensubs.py` | OpenSubtitles.com search and download, and which movie or episode a file is by its fingerprint |
 | `src/subtiming.py` | Reads subtitle files, moves their times, and finds the timing that fits a video's sound (no Qt) |
-| `src/player.py` | The Fix Subtitle Timing window: plays the video, reads its sound |
+| `src/player.py` | The Test Subtitles windows: play the video, read its sound, move the subtitles |
+| `src/ui.py` | Small helpers several windows use: background jobs, wrapped table rows |
 | `src/automation.py` | After-rename jobs: subtitles, then the media server scan |
 | `src/licensing.py` | Free / Pro: trial, Polar license keys, the sealed license state |
 | `src/secret.py` | Encrypts tokens and passwords in config.json (Windows DPAPI) |
@@ -168,6 +169,21 @@ Changes slower than 15 seconds are filtered out first, or loud scenes would
 count for more than the talking. `Timing.clear` says how far the best place
 stands out; under `CLEAR` nothing is moved.
 
+The window starts listening when it opens and shows an answer as soon as
+`early_timing` is beyond doubt (often after 5 to 10 minutes of sound, read in
+seconds); the rest of the video then makes it exact. The subtitle always moves as
+a whole. `SubtitleChecker` does the same for many videos in a row: Test All
+Subtitles, and subtitles that were just downloaded.
+
+- The subtitle is drawn by Qt into the video (`QVideoSink.setSubtitleText`), so
+  it also shows in full screen. A paused picture has to be set again to change
+  its text (`Picture.say`). `tests/check_picture.py` looks at a real screen
+  whether that works; the release workflow runs it on Windows.
+- Never use `sender()` in a slot: while another thread runs Python slots it can
+  name that thread's object. Let the signal bring its sender.
+- Pass every Qt object that the video player's threads connect to through
+  `settle()`, or the window freezes now and then (see there).
+- `QMediaMetaData.keys()` crashes PyQt; ask for one key at a time.
 - Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
 - numpy and webrtcvad are only imported when needed. The Docker version
   doesn't have them, so core.py must not import them.

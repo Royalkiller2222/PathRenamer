@@ -28,3 +28,18 @@ mk h264_eac3_51.m4v       1280x720  5.1     $X264 -c:a eac3 -f mp4
 mk h264_mp3_20.mov        852x480   stereo  $X264 -c:a libmp3lame
 mk xvid_mp3_20.avi        720x480   stereo  -c:v libxvid -c:a libmp3lame
 mk divx_ac3_51.avi        640x360   5.1     -c:v mpeg4 -vtag DX50 -c:a ac3
+
+# One second of video with subtitles inside: English, and German ones that only translate signs
+SRT=$(mktemp -d)
+printf '1\n00:00:00,000 --> 00:00:01,000\nHello there\n' > "$SRT/en.srt"
+printf '1\n00:00:00,000 --> 00:00:01,000\nBahnhof\n' > "$SRT/de.srt"
+inside() {  # inside <name> <subtitle codec>
+    ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=black:s=64x36:r=5" \
+        -f lavfi -i "anullsrc=channel_layout=mono:sample_rate=48000" -i "$SRT/en.srt" -i "$SRT/de.srt" \
+        -map 0:v -map 1:a -map 2 -map 3 -t 1 -map_metadata -1 -fflags +bitexact $X264 -c:a aac -c:s "$2" \
+        -metadata:s:s:0 language=eng -metadata:s:s:1 language=ger -metadata:s:s:1 title=Signs \
+        -disposition:s:0 default -disposition:s:1 forced "$1"
+}
+inside subtitles_inside.mkv srt
+inside subtitles_inside.mp4 mov_text
+rm -r "$SRT"

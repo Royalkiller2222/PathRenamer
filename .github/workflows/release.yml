@@ -104,6 +104,11 @@ jobs:
           }
           "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
 
+      # Qt draws the subtitles into the video with the graphics card's driver, so look at a real screen
+      - name: Check that subtitles appear in the picture
+        if: github.event_name == 'pull_request'
+        run: python tests/check_picture.py
+
       # Starts the finished app once per style and keeps a picture of each
       - name: Check that the app starts on Windows
         if: github.event_name == 'pull_request'
