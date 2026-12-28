@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.11.0
+
+- **Test Subtitles** (the ▶ button above the preview, Ctrl+T, or double-click a
+  file in the list) replaces Fix Subtitle Timing. The window now tells you by
+  itself whether the subtitles fit, usually within seconds, with one button to
+  fix them. New in it:
+  - The subtitles are shown in the picture, also in full screen (F).
+  - Two rows show where people talk and where the subtitles are. Drag them to
+    where they belong; they all move together.
+  - Buttons and keys to move all subtitles by 1 or 0.1 seconds (G and H).
+  - Subtitles inside the video can be watched, and its sound track chosen.
+- **Test All Subtitles** (Tools, Ctrl+Shift+T): checks every video in the list or
+  in a folder, one after the other, and fixes all that are off with one click and
+  one undo.
+- Subtitles PathRenamer downloads are checked in the background and moved when
+  they clearly don't fit the video. Settings → Subtitles turns this off.
+- **Check My Library** (Check Library above the preview, Tools, Ctrl+L): goes
+  through the TV, movie and anime folders and lists missing episodes, episodes and
+  movies that are there twice, files that can't be recognized, videos without
+  subtitles, and when the next episodes air. It only looks. From there, files can
+  be put in the list to rename them, copies moved to the Recycle Bin, unknown shows
+  named, shows and seasons hidden, and the lists copied or saved for Excel.
+  Command line and Docker: `pathrenamer check`.
+- Names with a show's or movie's number in a database (`{tvdb-73244}`,
+  `[tmdbid-438631]`, `{imdb-tt1160419}`, as Sonarr, Radarr, Plex and Jellyfin
+  write them) are matched by it, also when the number is all there is. Before, the
+  number was read as part of the title.
+- "Season 2024" folders (daily shows) are read as season folders.
+- Absolute order writes one long season 1 ("Season 01/One Piece S01E1071"), the
+  form Plex, Jellyfin, Emby and Kodi read. Before, it wrote "One Piece 1071", which
+  most of them don't. For the old form, use {abs00} in your format.
+- Website: guides about missing episodes, subtitles out of sync, Plex without
+  TheTVDB, anime, subtitle names and movie editions.
+- Right-click in the file list: Test Subtitles, Show in Folder, Remove.
+- Long file names in the preview wrap at their dots and dashes; before, the
+  Classic style cut them off in narrow columns. The Simple layout shows how many
+  subtitles a file has (their names when you hover).
+- Fixed: closing the video window, or jumping around in a video, could freeze
+  PathRenamer.
+- Fixed: an episode whose title sounds like bonus material ("Behind the Scenes")
+  went into the show's extras, and the show "Extras" wasn't recognized.
+- Fixed: subtitles in a Subs folder weren't found for episodes with a number above
+  999.
+- Fixed: the Docker watch folder kept each show's list of episodes until it was
+  restarted, so episodes that came out later weren't recognized ("The show has no
+  S01E05"). The window did the same for previews made by hand. Answers of the
+  databases are now kept for an hour.
+
 ## 1.10.0
 
 - New menu **Styles** (Ctrl+1 to Ctrl+6, also Settings → Appearance), with five

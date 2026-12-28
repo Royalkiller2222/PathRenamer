@@ -209,6 +209,8 @@ class Clues:
     year: Optional[int] = None
     files: List[FileClue] = field(default_factory=list)
     release: bool = False                      # the name has release tags (1080p, BluRay, ...)
+    ids: Dict[str, object] = field(default_factory=dict)     # its numbers in databases, written in the name
+    runs_on: bool = False                      # "S01E63" may be the 63rd episode of all, not only for anime
 
     def __post_init__(self):
         self.country = ""
@@ -295,6 +297,7 @@ ONE_DATABASE = -0.6            # a show that only one of the databases knows
 EXACT_ELSEWHERE = -2.0         # another candidate has exactly the name in the file, this one hasn't
 INSIDE_THE_NAME = -1.5         # "Andor" for "Star Wars Andor", when a database answers with it first
 INSIDE_WITH_YEAR = 0.0         # ... and the year fits: "Amélie" for "Le fabuleux destin d'Amélie Poulain 2001"
+SAME_NUMBER, OTHER_NUMBER = 8.0, -4.0      # "{tvdb-73244}": the name has this show's number, or another's
 KNOWN_BY_SEARCH = 1.2          # the database's first answer has no word in common: it knows the name
 SECOND_NAME = -0.8             # the title that fits is not the file's first choice
 YEAR_RIGHT, YEAR_CLOSE, YEAR_WRONG, YEAR_UNKNOWN = 2.6, -0.4, -4.5, -0.8
@@ -534,7 +537,8 @@ class Matcher:
     [Title], or None when it can't be reached. It may also have
     episode_list(title) -> [{"season", "number", "title", "date"}],
     aliases(title) -> [other names], other_names(text) -> [names of the same
-    thing], part(text, title) -> the Part of the show a name stands for, and
+    thing], part(text, title) -> the Part of the show a name stands for,
+    by_number(kind, {database: number}) -> the Title with that number, and
     complete(title), which fills in the running time and how well known a film
     is. kinds = ("tv",) says that it isn't a movie database."""
 
@@ -601,6 +605,16 @@ class Matcher:
         def good():
             return any(title_evidence(clues.titles, t)[0] >= 2.4 and year_evidence(clues.year, t)[0] >= WHILE_RUNNING
                        for t in out)
+        for source in self.sources if clues.ids else ():     # the name has its number: no need to search
+            t = self._ask(source, "by_number", kind, clues.ids)
+            same = t and next((o for o in out if same_title(o, t)), None)
+            if same:
+                same.merge(t)
+            elif t:
+                out.append(t)
+                direct.add(id(t))
+        if good():
+            return out, direct, True
         for i, text in enumerate(clues.titles):
             ask(text, not i)
             if good():
@@ -648,6 +662,10 @@ class Matcher:
         if clues.country and t.country:
             right = clues.country == t.country
             s.add(COUNTRY_RIGHT if right else COUNTRY_WRONG, f"{'' if right else 'not '}the {country_name(clues.country)} version")
+        numbers = [str(t.ids[db]) == str(clues.ids[db]) for db in clues.ids if t.ids.get(db)]
+        if numbers:
+            s.add(SAME_NUMBER if any(numbers) else OTHER_NUMBER,
+                  "the name has its database number" if any(numbers) else "the name has another title's database number")
         s.add(POPULAR * t.popularity)
         if sum(1 for p, _ in t.found.values() if p == 0) > 1:
             s.add(BOTH_DATABASES)
@@ -663,7 +681,7 @@ class Matcher:
         if not eps:
             return [None] * len(clues.files)
         part = next((p for text in clues.titles[:2] for s in self.sources if (p := self._ask(s, "part", text, t))), None)
-        anime = t.anime or clues.kind == "anime"
+        anime = t.anime or clues.kind == "anime" or clues.runs_on
         found = [find_episode(f, eps, anime, t.name, part) for f in clues.files]
         if None in found:
             other = self._second_list(t)

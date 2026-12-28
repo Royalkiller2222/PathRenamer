@@ -1,17 +1,31 @@
-PathRenamer 1.10.0 can look six different ways. There's a new **Styles** menu at the top of the window.
+PathRenamer 1.11.0 tells you whether your subtitles fit, and which episodes you don't have.
 
-- **Classic** (Ctrl+1): the look you know, and still the default. The themes (Dark, Emerald, Midnight, Light and your own Custom theme) are now in Styles → Classic.
-- **Marquee** (Ctrl+2): an old cinema front with a lit sign. Your files are the tickets.
-- **Departures** (Ctrl+3): an airport board. The letters flip until the new name is there.
-- **Ink** (Ctrl+4): a black and white manga page with sound effects drawn in.
-- **Mixtape** (Ctrl+5): a shelf of tapes, with the new names handwritten.
-- **Dusk** (Ctrl+6): a calm evening sky, with a ring that fills up as files are found.
+**Test your subtitles**
 
-Each new style has its own fonts and works in every window. Switching keeps your files, preview and settings. All of them are free. They move a little; you can turn that off with **Smooth animations** in Settings → Appearance.
+Select a video and click **▶ Test Subtitles** (or double-click it in the file list). It plays with its subtitles in the picture, and PathRenamer listens for where people talk. After a few seconds it says, for example, *The subtitles come 7.5 seconds too early*. Click **Fix It**, and all of them move together.
 
-Also changed:
+- Prefer to do it yourself? Move all subtitles with the buttons, or drag them under the talking.
+- **Tools → Test All Subtitles…** checks a whole season or folder and fixes everything that is off with one click. One Undo puts it all back.
+- Subtitles PathRenamer downloads are checked too, and moved when they clearly don't fit.
 
-- The Classic window layout is now called **Simple** (View → Layout). If you use it, you keep it.
-- In Rename History, Enter closes the window instead of asking to clear the history.
+**Check your library**
 
-Install with **PathRenamer-Setup-1.10.0.exe**, or click **Update to 1.10.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d` (nothing changes there; it has no window).
+Click **Check Library**. PathRenamer goes through your TV, movie and anime folders and lists:
+
+- **missing episodes**, by show and season, with their titles
+- episodes and movies you have **twice**, the best copy first
+- files that **can't be recognized**
+- videos **without subtitles**
+- when the **next episodes** of your shows air
+
+It only looks. Nothing is renamed, moved or deleted until you click a button for it. In Docker: `pathrenamer check`.
+
+**Also new**
+
+- Folders named by Sonarr or Radarr, like `The Office (2005) {tvdb-73244}`, are matched by that number.
+- Absolute order writes `Season 01/One Piece S01E1071`, which Plex, Jellyfin, Emby and Kodi can read.
+- Long file names in the preview wrap instead of being cut off.
+- Fixed: closing the video window could freeze PathRenamer.
+- Fixed: a Docker watch folder that had been running for weeks didn't recognize newly aired episodes.
+
+All of this is free. Install with **PathRenamer-Setup-1.11.0.exe**, or click **Update to 1.11.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.

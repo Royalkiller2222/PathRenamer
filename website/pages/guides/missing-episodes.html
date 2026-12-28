@@ -1,0 +1,62 @@
+<!--meta
+{"title": "How to Find Missing Episodes in Your Plex Library", "h1": "How to find missing episodes in your Plex library", "description": "Find the gaps in your TV library: which episodes and seasons are missing, what you have twice, and why an episode you have can look missing in Plex. Free, for Windows and Docker.", "path": "/guides/missing-episodes/", "nav": "/guides/", "priority": 0.9, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/missing-episodes/", "Missing episodes"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › Missing episodes</nav>
+    <h1>How to find missing episodes in your Plex library</h1>
+    <p class="lead">Plex plays what it finds, but it doesn't tell you what isn't there. People have asked for a list of missing episodes on Plex's forum for years. Here is a free way to get one for your whole library.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>Check the whole library at once</h2>
+  <p>PathRenamer compares your folders with the episode lists of TVmaze and Cinemeta. It only looks: nothing is renamed, moved or deleted.</p>
+  <ol>
+    <li><a href="{{ root }}download/">Install PathRenamer</a> and set your TV Shows and Anime folders in Settings → Folders.</li>
+    <li>Click <strong>Check Library</strong> (or <strong>Tools → Check My Library…</strong>), then <strong>Check Now</strong>.</li>
+    <li>Open a show to see which episodes are missing, with their titles and the day they aired.</li>
+  </ol>
+  <img class="shot" src="{{ root }}img/app-library-1x.webp" srcset="{{ root }}img/app-library-1x.webp 1040w, {{ root }}img/app-library.webp 2080w"
+       sizes="(max-width: 780px) 100vw, 740px" width="1040" height="720" loading="lazy"
+       alt="The Check My Library window listing missing episodes: four of season 2 of The Office with their titles and dates, and whole seasons that are not there">
+  <p>The first check takes about a second per show. After that it takes seconds, because the answers are kept. You can copy the list, or save it as a table for Excel.</p>
+
+  <h2>What counts as missing</h2>
+  <ul>
+    <li><strong>Episodes that have aired.</strong> Later ones are on the <strong>Coming Up</strong> page, with their date.</li>
+    <li><strong>No specials.</strong> Season 0 is different in every database, so it would only add noise.</li>
+    <li><strong>No double counting.</strong> An hour-long finale is one episode in some databases and two in others. PathRenamer notices that and doesn't report the second half.</li>
+    <li><strong>Only what you want.</strong> Right-click a show or a season to hide it, or untick <strong>Also list whole seasons I don't have</strong> to see only the gaps.</li>
+  </ul>
+
+  <h2>You have it, but Plex doesn't show it?</h2>
+  <p>Then the file is there, but Plex can't read its name. The usual reasons:</p>
+  <ul>
+    <li>No season and episode number in the name (<code>Show - 05.mkv</code>). Plex wants <code>S01E05</code>.</li>
+    <li>A number the show doesn't have, for example DVD numbers in a library that uses the aired order.</li>
+    <li>The file is in another show's folder.</li>
+  </ul>
+  <p>The <strong>Not Recognized</strong> page lists these files with the reason. <strong>Put in the List</strong> takes them to PathRenamer's main window, where one click gives them the right names. The rules are in <a href="{{ root }}guides/plex-naming/">How to name movies and TV shows for Plex</a>.</p>
+
+  <h2>What you have twice</h2>
+  <p>The same check finds episodes and movies you have more than once, with their resolution and size, the best copy first. Different editions of a movie and films split into two files don't count as copies.</p>
+
+  <h2>On a server or NAS</h2>
+  <p>The <a href="{{ repo_url }}/blob/main/DOCKER.md">Docker version</a> does the same check:</p>
+<pre><code>pathrenamer check            # everything
+pathrenamer check --gaps     # only gaps, no whole seasons</code></pre>
+
+  <h2>Other ways</h2>
+  <ul>
+    <li><strong>Emby and Jellyfin</strong> can show missing episodes inside a season, if you turn that on. The show has to be matched first.</li>
+    <li><strong>Sonarr</strong> keeps track of every show you add to it and looks for new episodes by itself. It takes more setting up, and it wants to manage the library.</li>
+  </ul>
+
+  <div class="callout">
+    <p><strong>PathRenamer is free</strong> for checking your library, renaming and more.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://forums.plex.tv/t/option-to-show-missing-seasons-and-episodes/77834">Plex forum: Option to show missing seasons and episodes</a>; <a href="https://support.plex.tv/articles/naming-and-organizing-your-tv-show-files/">Plex: Naming and Organizing Your TV Show Files</a>.</p>
+</article>

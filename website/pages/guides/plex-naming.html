@@ -53,7 +53,7 @@ D:\Plex\Anime\        (a TV Shows library of its own, if you like)</code></pre>
     Blade Runner (1982) {edition-Final Cut}.mkv
   Blade Runner (1982) {edition-Director's Cut}\
     Blade Runner (1982) {edition-Director's Cut}.mkv</code></pre>
-  <p>Editions need the current Plex Movie agent, and the server owner needs Plex Pass. Without them the tag is simply ignored.</p>
+  <p>Editions need the current Plex Movie agent, and the server owner needs Plex Pass. More in <a href="{{ root }}guides/plex-editions/">Movie editions in Plex</a>.</p>
 
   <h3>Several versions of one movie</h3>
   <p>A 1080p and a 4K copy of the same movie can share its folder; Plex shows them as one movie with a choice of versions:</p>
@@ -71,7 +71,7 @@ D:\Plex\Anime\        (a TV Shows library of its own, if you like)</code></pre>
   <ul>
     <li><strong>S01E01</strong> is the part that counts. The episode title is optional, and upper or lower case doesn't matter.</li>
     <li><strong>Add the year</strong> to the show's folder, especially when shows share a name: <code>Doctor Who (2005)</code> and <code>Doctor Who (1963)</code>.</li>
-    <li><strong>IDs help with stubborn matches</strong>: <code>Doctor Who (2005) {tvdb-78804}</code> also works with <code>{tmdb-…}</code> and <code>{imdb-…}</code>.</li>
+    <li><strong>IDs help with stubborn matches</strong>: <code>Doctor Who (2005) {tvdb-78804}</code> also works with <code>{tmdb-…}</code> and <code>{imdb-…}</code>. PathRenamer reads these numbers too.</li>
   </ul>
 
   <h3>Multi-episode files</h3>
@@ -87,7 +87,7 @@ D:\Plex\Anime\        (a TV Shows library of its own, if you like)</code></pre>
     The Daily Show - 2024-05-17.mkv</code></pre>
 
   <h2 id="anime">4. Anime</h2>
-  <p>Anime goes in a TV Shows library and follows the same rules. The catch is numbering: fansub releases often count episodes straight through (<code>Show - 1071</code>), while the TV databases Plex uses split them into seasons. Either rename to the season numbering the database uses, or set the show's episode ordering to absolute in Plex.</p>
+  <p>Anime goes in a TV Shows library and follows the same rules. The catch is numbering: fansub releases often count episodes straight through (<code>Show - 1071</code>), while the TV databases Plex uses split them into seasons. Rename to the season numbering the database uses, or keep absolute numbers as one long first season (<code>S01E1071</code>). Both are explained in <a href="{{ root }}guides/plex-anime/">How to name anime for Plex</a>.</p>
   <p>PathRenamer reads names like <code>[Group] Show - 12 (1080p) [ABCD1234].mkv</code>, looks the show up on TVmaze and AniDB, and writes season numbers (<code>S01E12</code>) or absolute numbers, whichever you choose.</p>
 
   <h2 id="subtitles">5. Subtitles</h2>
@@ -104,6 +104,7 @@ D:\Plex\Anime\        (a TV Shows library of its own, if you like)</code></pre>
     <li><strong>sdh</strong> (or <strong>cc</strong>) marks subtitles for the deaf and hard of hearing.</li>
     <li>Subtitles named only by their language, like the <code>Subs\2_English.srt</code> many releases ship with, aren't tied to the video. The reliable way: name them after the video and keep them next to it.</li>
   </ul>
+  <p>More examples, and what to do when one doesn't show up: <a href="{{ root }}guides/plex-subtitles/">Plex subtitle names</a>. Too early or too late? <a href="{{ root }}guides/subtitles-out-of-sync/">Subtitles out of sync</a>.</p>
 
   <h2 id="extras">6. Extras and trailers</h2>
   <p>Bonus material goes in sub-folders of the movie's folder, named after the kind of extra: <code>Trailers</code>, <code>Featurettes</code>, <code>Behind The Scenes</code>, <code>Deleted Scenes</code>, <code>Interviews</code>, <code>Scenes</code>, <code>Shorts</code> or <code>Other</code>.</p>

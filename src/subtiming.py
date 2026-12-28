@@ -252,15 +252,42 @@ class Timing:
     def sure(self):
         return self.clear >= CLEAR
 
+    def off_at(self, t):
+        """How many seconds a line at `t` has to move (above zero: later)."""
+        return t * self.speed + self.shift - t
+
+    def fits(self, cues):
+        """Is the file fine as it is, from its first line to its last?"""
+        return all(abs(self.off_at(c.start)) < FITS for c in (cues[0], cues[-1]))
+
 
 # Measured on 15 minutes of 24 films: lines of another film never got past 1.7
 # (120 tries); a film's own lines were above 3 in 91 of 96 tries, and then never
 # more than 0.7 seconds off.
 CLEAR = 3.0
+FITS = 0.25                  # seconds; closer than this can't be heard
 FURTHEST = 180               # seconds the subtitles may be off
 SAME_SPEED = 0.95            # keep the speed unless another one fits clearly better
 FEWEST = 10                  # spoken lines needed to say anything
 _SLOW = 1 / 15               # Hz; slower changes (loud scenes, long quiet ones) say nothing
+
+
+# An answer before the whole video was heard. Measured on the same films after
+# 5, 8, 10 and 15 minutes: all 179 answers above this bar were right, at most
+# 0.43 seconds off, and lines of another film never got past 2.9.
+ENOUGH = 5 * 60              # seconds of sound to begin with
+EARLY = 5.0
+
+
+def early_timing(speech, cues) -> Optional[Timing]:
+    """find_timing with only the beginning of the sound; None until the
+    answer is clear beyond doubt. (Subtitles that slowly drift away need the
+    rest of the video.)"""
+    heard = len(speech) / RATE
+    if heard < ENOUGH:
+        return None
+    timing = find_timing(speech, [c for c in cues if c.start < heard + FURTHEST])
+    return timing if timing and timing.clear >= EARLY else None
 
 
 def find_timing(speech, cues, furthest=FURTHEST) -> Optional[Timing]:

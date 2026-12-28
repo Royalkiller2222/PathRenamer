@@ -271,3 +271,110 @@ def test_tvdb_answers_become_titles(monkeypatch):
 
 def client_url(path):
     return core.TVDBClient.BASE + path
+
+
+# ── the show's number in the name ──
+def test_the_number_in_the_name_says_which_show():
+    shows = [dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+             dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22, "imdb": "tt0000022"})]
+    e = engine(*shows)
+    for name in ("Galaxy Patrol {tvdb-22}/S01E02.mkv", "Galaxy Patrol [tvdbid-22]/Season 01/Galaxy Patrol S01E02.mkv",
+                 "Sternenpatrouille {imdb-tt0000022}/Season 01/S01E02.mkv"):
+        c = match(e, name)
+        assert (c.year, c.reason.split(",")[0]) == ("2004", "The name has its database number") and sure(c)
+    assert not sure(match(engine(*shows), "Galaxy Patrol/S01E02.mkv"))       # without it, two shows fit
+    assert "{tvdb-22}/S01E02" not in str(e.tvmaze.searches)
+
+
+def test_a_number_alone_is_enough():
+    """"tt0000022/S01E02.mkv" has no title, but says exactly which show it is."""
+    e = engine(dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22, "imdb": "tt0000022"}))
+    for name in ("{tvdb-22}/S01E02.mkv", "tt0000022/Season 01/S01E02.mkv"):
+        c = match(e, name)
+        assert (c.title, c.year, c.episodes) == ("Galaxy Patrol", "2004", [2]) and sure(c)
+    assert match(e, "{tvdb-99}/S01E02.mkv").error == "No title found in the file or folder name"        # nobody knows that one
+
+
+def test_the_number_wins_over_an_earlier_choice(tmp_path):
+    """Two shows with one name: the choice was made for files without a number."""
+    shows = [dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+             dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22})]
+    e = engine(*shows)
+    e.remember(Path("Galaxy Patrol S01E01.mkv"), "tv", "Galaxy Patrol", ("tvmaze", 2))
+    assert match(e, "Galaxy Patrol S01E02.mkv").year == "2004"
+    numbered = "Galaxy Patrol {tvdb-11}/Season 01/Galaxy Patrol S01E02.mkv"
+    assert match(e, numbered).year == "1978"
+    e.remember(Path(numbered), "tv", "Galaxy Patrol", ("tvmaze", 2))                    # but the user may know better
+    assert match(e, numbered).year == "2004"
+
+
+def test_a_wrong_number_does_not_beat_the_title_and_the_year():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+               dict(id=2, name="Harbor Lights", year=2004, episodes=TEN, externals={"thetvdb": 22}))
+    assert match(e, "Harbor Lights (2004) {tvdb-11}/Season 01/Harbor Lights S01E02.mkv").title == "Harbor Lights"
+
+
+def test_files_with_different_numbers_are_different_shows():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+               dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22}))
+    files = [Path("a/Galaxy Patrol {tvdb-11}/S01E01.mkv"), Path("b/Galaxy Patrol {tvdb-22}/S01E01.mkv")]
+    assert len(e.plan(files, "tv")) == 2 and [e.match(f, "tv").year for f in files] == ["1978", "2004"]
+
+
+# ── answers don't stay forever ───────────────────────────────────────
+@pytest.mark.parametrize("make", [core.TVMazeClient, core.CinemetaClient, lambda: core.TMDBClient("key"),
+                                  lambda: core.TVDBClient("key")])
+def test_answers_are_kept_for_an_hour(monkeypatch, make):
+    """PathRenamer can run for weeks: a new episode must be found without a restart."""
+    now, asked = [1000.0], []
+
+    class Session:
+        def get(self, url, **kw):
+            asked.append(url)
+            return FakeResponse(json={"answer": len(asked)})
+
+        def post(self, url, **kw):
+            return FakeResponse(json={"data": {"token": "t"}})
+    monkeypatch.setattr(core.Recent, "clock", staticmethod(lambda: now[0]))
+    client = make()
+    client.s = Session()
+    assert [client._get("/shows/1") for _ in range(3)] == [{"answer": 1}] * 3
+    now[0] += 3601
+    assert client._get("/shows/1") == {"answer": 2} and len(asked) == 2
+    now[0] += 7201
+    client._get("/shows/2")
+    assert len(client._cache) == 1               # old answers don't pile up
+
+
+def test_the_lists_of_anime_are_read_again(monkeypatch, tmp_path):
+    names = tmp_path / "titles.xml.gz"
+    monkeypatch.setattr(core, "TITLES_CACHE", names)
+    monkeypatch.setattr(core, "SEASONS_CACHE", tmp_path / "seasons.xml.gz")
+    monkeypatch.setattr(core, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(core.requests, "get", lambda *a, **k: FakeResponse(500))
+    now = [2_000_000_000.0]
+    monkeypatch.setattr(core.time, "time", lambda: now[0])
+
+    def write(*titles):
+        xml = "".join(f'<anime aid="{i}"><title type="main">{t}</title></anime>' for i, t in enumerate(titles, 1))
+        names.write_bytes(gzip.compress(f"<animetitles>{xml}</animetitles>".encode()))
+    a = core.AniDBClient()
+    assert a._find("Galaxy Patrol") == []        # no connection yet
+    write("Galaxy Patrol")
+    assert a._find("Galaxy Patrol") == []        # (doesn't try again at once)
+    now[0] += 3601
+    assert a._find("Galaxy Patrol") == [1]
+    write("Galaxy Patrol", "Harbor Lights")
+    assert a._find("Harbor Lights") == []
+    now[0] += 86401
+    assert a._find("Harbor Lights") == [2]
+
+
+def test_two_windows_remember_choices_side_by_side(tmp_path):
+    """Check My Library stays open next to the main window, with an engine of its own."""
+    first, second = core.Choices(tmp_path / "choices.json"), core.Choices(tmp_path / "choices.json")
+    first.remember("tv", "Show A", None, "Show A (US)", ("tvmaze", 1))
+    second.remember("tv", "Show B", None, "Show B", ("tvmaze", 2))
+    kept = core.Choices(tmp_path / "choices.json")
+    assert kept.get("tv", "Show A", None) == ("Show A (US)", ("tvmaze", 1))
+    assert kept.get("tv", "Show B", None) == ("Show B", ("tvmaze", 2))

@@ -7,7 +7,20 @@ PathRenamer renames your TV shows, movies and anime so Plex, Jellyfin, Emby and 
 Preview of the app
 
 <p align="center">
-  <img width="1384" height="889" alt="PathRenamer app preview" src="https://github.com/user-attachments/assets/5d9ce955-59cc-47cd-9619-9706c7972dda" />
+  <img width="1280" alt="PathRenamer app preview" src="website/static/img/app-dark.webp" />
+</p>
+
+Tells you whether the subtitles fit, and fixes them with one click:
+
+<p align="center">
+  <img width="900" alt="The Test Subtitles window: the subtitles come 7.5 seconds too early" src="website/static/img/app-subtitles.webp" /><br>
+  <sub>Film: <a href="https://mango.blender.org/">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></sub>
+</p>
+
+Finds the episodes you don't have:
+
+<p align="center">
+  <img width="900" alt="The Check My Library window with missing episodes" src="website/static/img/app-library.webp" />
 </p>
 
 Shows similar results! Max 10.
@@ -39,7 +52,8 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Episodes without numbers, or with wrong ones, are found by their episode title
 - Files whose name says nothing (`3f2a9c7e5b1d.mkv`) can be found by their fingerprint, when someone made subtitles for that exact file
 - Download missing subtitles from OpenSubtitles.com
-- Subtitles too early or too late? A built-in player fixes their timing, by itself or by hand
+- Check your library: which episodes are missing, what you have twice, what can't be recognized, and what airs next
+- Test your subtitles: a built-in player shows the video with them, tells you whether they fit, and fixes them when they come too early or too late
 - Resolution and codecs read from the video when the name doesn't say
 - Move, copy or hard-link files (hard links keep torrents seeding)
 - Ask Plex, Jellyfin, Emby or Kodi to scan, so new files show up in seconds
@@ -48,15 +62,31 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Six window styles: Classic (with Dark, Emerald, Midnight, Light or your own Custom theme), Marquee, Departures, Ink, Mixtape and Dusk
 - Presets, and a Modern or Simple layout
 
-## Fix subtitle timing
+## Check your library
 
-Right-click a video → **Fix Subtitle Timing…** (or **Tools → Fix Subtitle Timing…** for any video on your PC). It plays the video with its subtitles.
+**Check Library** (or **Tools → Check My Library…**) goes through your TV, movie and anime folders and lists:
 
-1. Click **Fix Automatically**. PathRenamer listens for where people talk and lines the subtitles up. For a long film this can take a few minutes. If it isn't sure, it changes nothing and tells you.
-2. Play a few lines with **Next Line** to check. You can also move the subtitles yourself with the slider.
+- **Missing episodes**, by show and season. Episodes that haven't aired yet don't count, and you can hide shows and seasons you don't want.
+- **Twice**: episodes and movies you have more than once, with the best copy first. Move the others to the Recycle Bin if you like.
+- **Not recognized**: files and folders a media server will struggle with. Put them in the list to rename them, or say which show it is.
+- **No subtitles**: videos without subtitles next to them or inside them (tick the box for it).
+- **Coming up**: when the next episodes of your shows air.
+
+It only looks: nothing is renamed, moved or deleted unless you click a button for it. The first time takes about a second per show; after that it's quick. Copy the lists, or save them for Excel. Docker: `pathrenamer check`.
+
+## Test your subtitles
+
+Select a video and click **▶ Test Subtitles** (or double-click it in the file list; **Tools → Test Subtitles…** opens any video on your PC). It plays with its subtitles, and PathRenamer listens for where people talk and tells you whether they fit.
+
+1. **Too early or too late?** Click **Fix It**: all subtitles move together to where they fit. When PathRenamer isn't sure, it says so and changes nothing.
+2. Or move them all yourself, with the buttons (or the G and H keys) or by dragging them under the talking.
 3. Click **Save New Timing**. **Undo** in the main window puts the old timing back.
 
-It's free, and nothing leaves your PC. It works with `.srt`, `.ass`, `.ssa`, `.vtt` and `.smi` files; subtitles inside the video file can't be changed.
+**A whole season at once:** **Tools → Test All Subtitles…** checks every video in the list, or in a folder, and fixes all the ones that are off with one click.
+
+Subtitles PathRenamer downloads are checked too, and moved when they clearly don't fit (Settings → Subtitles turns this off).
+
+It's free, and nothing leaves your PC. It works with `.srt`, `.ass`, `.ssa`, `.vtt` and `.smi` files. Subtitles inside the video file can be watched, but not moved.
 
 ## Updates
 

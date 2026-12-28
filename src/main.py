@@ -18,6 +18,7 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QObject, QUrl, QTimer, QVariantAnimation,
                           QEasingCurve, QByteArray, QEvent, QRectF)
 from watchfolder import FolderWatcher
+from ui import BackgroundJobs, WrapDelegate, show_in_folder
 import updates
 import startup
 
@@ -27,45 +28,6 @@ import startup
 from themes import THEMES, THEME_NAMES, BASE_THEMES, ROLES, palette_for, custom_palette, is_color, app_stylesheet
 import looks                       # the styles: header, fonts, drawn rows (see looks/__init__.py)
 from looks.widgets import KIND, PATH, SHORT, Banner, Canvas, Pane, RowDelegate
-
-# ═══════════════════════════════════════════════════════════════════
-#  BACKGROUND JOBS (downloads, media servers, license checks)
-# ═══════════════════════════════════════════════════════════════════
-class BackgroundJobs(QObject):
-    """Runs slow network work in a background thread and hands the result
-    back on the UI thread as on_done(result, error)."""
-    _done = pyqtSignal(object, object, object)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.running = 0
-        self._done.connect(self._deliver)
-
-    def run(self, work, on_done=None):
-        self.running += 1
-
-        def target():
-            try:
-                result, error = work(), None
-            except Exception as e:
-                log.warning(f"Background job failed: {e!r}")
-                result, error = None, e
-            try:
-                self._done.emit(on_done, result, error)
-            except RuntimeError:              # closed meanwhile
-                pass
-        threading.Thread(target=target, daemon=True).start()
-
-    def _deliver(self, on_done, result, error):
-        self.running -= 1
-        if on_done is None:
-            return
-        try:
-            on_done(result, error)
-        except RuntimeError as e:             # its window was closed meanwhile
-            if "has been deleted" not in str(e):
-                raise
-
 
 def _set_link_color(pal):
     """Links in labels and release notes in the theme's accent colour (Qt's
@@ -805,8 +767,8 @@ class SettingsDialog(QDialog):
         self.server_auto.setChecked(bool(self.cfg.get("plex_auto_scan")))
         g2.addRow(self.server_auto)
         g2.addRow("", _note_label("Only the folders that changed are scanned, so new episodes show up in "
-                                  "seconds, also in apps like Plezy. Tools → Scan Media Server Now works "
-                                  "without Pro."))
+                                  "seconds, also in apps like Plezy. Tools → Scan Media Server Now does it "
+                                  "at any time."))
         L.addWidget(grp2)
         L.addStretch()
         return w
@@ -875,6 +837,11 @@ class SettingsDialog(QDialog):
         self.subs_hi = QCheckBox("Prefer subtitles for the deaf and hard of hearing (SDH)")
         self.subs_hi.setChecked(bool(self.cfg.get("subs_hearing_impaired")))
         gl.addRow(self.subs_hi)
+        self.subs_fix = QCheckBox("Move downloaded subtitles that come too early or too late")
+        self.subs_fix.setChecked(bool(self.cfg.get("subs_fix_timing", True)))
+        self.subs_fix.setToolTip("Listens to the video after a download, and moves the subtitles when they clearly\n"
+                                 "don't fit. Nothing is changed when it isn't sure.")
+        gl.addRow(self.subs_fix)
         gl.addRow("", _note_label("Subtitles made for your exact file are picked first. Without Pro: select "
                                   "files in the preview and choose Tools → Download Subtitles."))
         L.addWidget(grp)
@@ -910,8 +877,8 @@ class SettingsDialog(QDialog):
         self.pro_status.setWordWrap(True)
         self.pro_status.setStyleSheet("font-weight:600")
         gl.addWidget(self.pro_status)
-        gl.addWidget(_note_label("Renaming by hand stays free, forever. Pro adds what PathRenamer does on "
-                                 "its own:\n• " + "\n• ".join(PRO_FEATURES.values())))
+        gl.addWidget(_note_label("Pro pays for what costs money to run:\n• " + "\n• ".join(PRO_FEATURES.values())
+                                 + "\nEverything else is free, forever."))
 
         self.pro_key_box = QWidget()
         kl = QVBoxLayout(self.pro_key_box)
@@ -1195,6 +1162,7 @@ class SettingsDialog(QDialog):
             "subs_languages": ", ".join(self._language_names()) or "English",
             "subs_auto": self.subs_auto.isChecked(),
             "subs_hearing_impaired": self.subs_hi.isChecked(),
+            "subs_fix_timing": self.subs_fix.isChecked(),
             "opensubtitles_api_key": self.os_key.text().strip(),
             "opensubtitles_username": self.os_user.text().strip(),
             "opensubtitles_password": protect(self.os_pass.text()),
@@ -1210,8 +1178,8 @@ class SettingsDialog(QDialog):
         cfg_save(self.cfg)
         if trial:
             QMessageBox.information(self, "PathRenamer Pro",
-                                    "Your free 14-day Pro trial has started. Enjoy the automation!\n\n"
-                                    "Renaming by hand stays free after the trial.")
+                                    "Your free 14-day Pro trial has started: from now on, missing subtitles are "
+                                    "downloaded after every rename.\n\nEverything else stays free after the trial.")
         self.accept()
 
     def _language_names(self):
@@ -1231,24 +1199,6 @@ def row_colors(pal):
 
 COLUMNS     = ["Original Filename","Detected Match","New Path","Subtitles","Status"]
 STATUS_COL  = 4
-
-class _WrapDelegate(QStyledItemDelegate):
-    """Rows tall enough for every wrapped line plus the cell padding, so the
-    last line is never cut to "…"."""
-    def sizeHint(self, option, index):
-        size = super().sizeHint(option, index)
-        width = self.parent().columnWidth(index.column()) - 34      # minus padding and margins
-        text = index.data() or ""
-        if width > 20 and text:
-            fm = option.fontMetrics
-            # Qt breaks at spaces and, for long words such as paths, anywhere:
-            # measure both ways and keep the taller
-            needed = max(fm.boundingRect(0, 0, width, 100000, int(flags), text).height()
-                         for flags in (Qt.TextFlag.TextWordWrap,
-                                       Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere))
-            size.setHeight(max(size.height(), needed + 12))
-        return size
-
 
 class RenameTable(QTableWidget):
     def __init__(self, parent=None):
@@ -1273,7 +1223,7 @@ class RenameTable(QTableWidget):
         self.verticalHeader().setVisible(False)
         hh = self.horizontalHeader()
         self._user_sized = False
-        self._wrap = _WrapDelegate(self)
+        self._wrap = WrapDelegate(self)
         self._drawn = RowDelegate(self)
         self.viewport().installEventFilter(self)
         hh.sectionResized.connect(self._on_section_resized)
@@ -1411,16 +1361,7 @@ class RenameTable(QTableWidget):
             detected += f"\n{c.reason}"
 
         sub_count = len(c.subtitles) if hasattr(c, "subtitles") and c.subtitles else 0
-        if self._modern:
-            sub_text = f"{sub_count} subtitle{'s' if sub_count != 1 else ''}" if sub_count else "—"
-        elif sub_count > 0:
-            sub_names = ", ".join(s.name for s, _ in c.subtitles[:5])
-            if sub_count > 5:
-                sub_text = f"{sub_names} +{sub_count-5} more"
-            else:
-                sub_text = sub_names
-        else:
-            sub_text = "None"
+        sub_text = f"{sub_count} subtitle{'s' if sub_count != 1 else ''}" if sub_count else "—" if self._modern else "None"
         # Hovering the Subtitles cell shows where each subtitle goes
         sub_tip = "\n".join(f"{s.name}  →  {Path(d).name}" for s, d in c.subtitles) if sub_count else ""
 
@@ -1959,9 +1900,11 @@ class CustomThemeDialog(QDialog):
 class HistoryDialog(QDialog):
     """Past renames (kept between sessions); any of them can be undone."""
 
-    def __init__(self, renamer, parent=None):
+    def __init__(self, renamer, parent=None, undo=None):
+        """undo(number of a rename) -> RenameResult, in place of the renamer's own."""
         super().__init__(parent)
         self.renamer = renamer
+        self._undo_batch = undo or renamer.undo_batch
         self.undo_results = []
         self.setWindowTitle("Rename History")
         self.setMinimumSize(820, 520)
@@ -2058,7 +2001,7 @@ class HistoryDialog(QDialog):
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply != QMessageBox.StandardButton.Yes:
             return
-        result = self.renamer.undo_batch(b["id"])
+        result = self._undo_batch(b["id"])
         self.undo_results.append(result)
         if result.failed:
             details = "\n".join(f"{o.src.name}: {o.error}" for o in result.failed[:10])
@@ -2455,9 +2398,8 @@ class FormatEditorDialog(QDialog):
             "res": "1080p",
         }
         tpl = template
-        if episode_type == "absolute":
-            tpl = tpl.replace("{s00e00}", "{e00}")
-            tpl = tpl.replace("{s00}", "")
+        if episode_type == "absolute":           # the first episode of its second season
+            values.update(e="13", e00="13", s00e00="S01E13", title="Like, This Is the Legend of the Giant Snake")
         for key, val in values.items():
             tpl = tpl.replace("{" + key + "}", val)
         tpl = tpl.replace("{ext}", "mkv")
@@ -2618,6 +2560,8 @@ class DropZone(QFrame):
 class DetailsPanel(QFrame):
     """Where the selected file goes, how sure the match is, and the new name
     of each of its subtitles."""
+    test_subtitles = pyqtSignal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("card")
@@ -2628,7 +2572,9 @@ class DetailsPanel(QFrame):
         lay.addWidget(self.title)
         self.body = QLabel(); self.body.setObjectName("details")
         self.body.setWordWrap(True); self.body.setTextFormat(Qt.TextFormat.RichText)
-        self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                          | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.body.linkActivated.connect(lambda _link: self.test_subtitles.emit())
         self.body.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         scroll = QScrollArea(); scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(self.body)
@@ -2660,6 +2606,8 @@ class DetailsPanel(QFrame):
         if cand.subtitles:
             subs = [f"<b>Subtitles ({len(cand.subtitles)})</b>"]
             subs += [esc(s.name) + arrow + esc(Path(d).name) for s, d in cand.subtitles]
+            subs.append(f"<a href='test' style='color:{p['accent']}'>▶ Watch the video with "
+                        f"{'them' if len(cand.subtitles) > 1 else 'it'}, to see if {'they fit' if len(cand.subtitles) > 1 else 'it fits'}</a>")
         elif cand.error:
             subs = []
         else:
@@ -2696,6 +2644,7 @@ class MainWindow(QMainWindow):
         self._layout_name = None
         self._style_name = None
         self._look = None             # the style's drawings; None for the Classic style
+        self._checkup = None          # the Check My Library window, once it was opened
         self._low = False             # a style in a window too low for the details panel
         self._anims = {}              # running panel animations by kind
         self._replace_rows = {}       # rows being re-matched in place
@@ -2734,6 +2683,7 @@ class MainWindow(QMainWindow):
         self._refresh_clients()
         self._update_undo_buttons()        # renames saved from earlier sessions can be undone
 
+        self._checker = None                   # tests downloaded subtitles in the background
         self.watcher = FolderWatcher(accept=_watchable, skip_dir=_skip_watch_dir, parent=self)
         self.watcher.files_ready.connect(self._on_watch_files)
         self.watcher.error.connect(self._on_watch_error)
@@ -2827,11 +2777,22 @@ class MainWindow(QMainWindow):
         self.act_download_subs.setEnabled(False)
         self.act_download_subs.triggered.connect(self._download_subtitles)
         tm.addAction(self.act_download_subs)
-        self.act_timing = QAction("Fix Subtitle Timing…", self)
+        self.act_timing = QAction("Test Subtitles…", self)
         self.act_timing.setShortcut(QKeySequence("Ctrl+T"))
-        self.act_timing.setToolTip("Play a video with its subtitles and make them fit")
-        self.act_timing.triggered.connect(self._fix_timing)
+        self.act_timing.setToolTip("Watch a video with its subtitles, and move them when they come too early or late")
+        self.act_timing.triggered.connect(lambda: self._test_subtitles())
         tm.addAction(self.act_timing)
+        self.act_test_all = QAction("Test All Subtitles…", self)
+        self.act_test_all.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        self.act_test_all.setToolTip("Check the subtitles of every video in the list, or in a folder, and fix them "
+                                     "with one click")
+        self.act_test_all.triggered.connect(lambda: self._test_all_subtitles())
+        tm.addAction(self.act_test_all)
+        self.act_checkup = QAction("Check My Library…", self)
+        self.act_checkup.setShortcut(QKeySequence("Ctrl+L"))
+        self.act_checkup.setToolTip("Which episodes are missing, what you have twice, and what can't be recognized")
+        self.act_checkup.triggered.connect(lambda: self._open_checkup())
+        tm.addAction(self.act_checkup)
         act = QAction("Scan Media Server Now", self)
         act.triggered.connect(self._scan_server_now)
         tm.addAction(act)
@@ -2922,6 +2883,9 @@ class MainWindow(QMainWindow):
         for sig in (model.rowsInserted, model.rowsRemoved, model.modelReset):
             sig.connect(lambda *_: self._update_files_ui())
         self.file_list.itemSelectionChanged.connect(self._update_files_ui)
+        self.file_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.file_list.customContextMenuRequested.connect(self._files_menu)
+        self.file_list.itemDoubleClicked.connect(lambda item: self._test_subtitles(item.data(256)))
         self.btn_sel_all = QPushButton("Select All"); self.btn_sel_all.clicked.connect(self.file_list.selectAll)
         self.btn_rem_files = QPushButton("Remove"); self.btn_rem_files.clicked.connect(self._remove_selected_files)
         self.btn_clear_files = QPushButton("Clear List"); self.btn_clear_files.clicked.connect(self._clear_file_list)
@@ -2981,6 +2945,10 @@ class MainWindow(QMainWindow):
         fix_menu.addAction(self.act_download_subs)
         fix_menu.addAction(self.act_timing)
         self.btn_fix.setMenu(fix_menu)
+        self.btn_test = QPushButton("▶  Test Subtitles")
+        self.btn_test.setToolTip("Watch the selected video with its subtitles. PathRenamer tells you whether they\n"
+                                 "fit, and fixes them when they come too early or too late (Ctrl+T).")
+        self.btn_test.clicked.connect(lambda: self._test_subtitles())
 
         self.btn_rename = QPushButton("✔  Rename Files")
         self.btn_rename.setObjectName("btn_rename"); self.btn_rename.setEnabled(False)
@@ -2992,8 +2960,13 @@ class MainWindow(QMainWindow):
         self.banner.tell(kind=self.combo.currentText())
         self.drop_zone = DropZone(); self.drop_zone.clicked.connect(self._browse_src)
         self.details = DetailsPanel()
+        self.details.test_subtitles.connect(lambda: self._test_subtitles())
         self.summary = QLabel(); self.summary.setObjectName("summary")
         self.lib_label = ElidedLabel(); self.lib_label.setObjectName("muted")
+        self.btn_checkup = QPushButton("Check Library")
+        self.btn_checkup.setToolTip("Which episodes are missing, what you have twice, and which files\n"
+                                    "PathRenamer can't recognize (Ctrl+L). It only looks.")
+        self.btn_checkup.clicked.connect(lambda: self._open_checkup())
         self.btn_presets = QPushButton("Presets ▾"); self.btn_presets.setObjectName("flat")
         self.btn_presets.setToolTip("Saved combinations of naming formats, library folders,\n"
                                     "data sources and how files are placed")
@@ -3015,7 +2988,8 @@ class MainWindow(QMainWindow):
             self.tvdb_edit, self.file_list, self.btn_sel_all, self.btn_rem_files, self.btn_clear_files,
             self.pbar, self.table, self.btn_remove, self.btn_undo, self.btn_rename, self.drop_zone,
             self.details, self.summary, self.lib_label, self.btn_change_lib, self.files_count,
-            self.preview_count, self.preview_empty, self.btn_fix, self.btn_presets, self.banner,
+            self.preview_count, self.preview_empty, self.btn_fix, self.btn_test, self.btn_presets, self.banner,
+            self.btn_checkup,
         ]
 
         # Keyboard shortcuts (all layouts)
@@ -3100,7 +3074,8 @@ class MainWindow(QMainWindow):
         """The original PathRenamer layout."""
         self.setMinimumSize(1050, 680)
         root.setObjectName("classicRoot")
-        for w, name in ((self.src, ""), (self.pbar, ""), (self.btn_sel_all, ""),
+        for w, name in ((self.src, ""), (self.pbar, ""), (self.btn_sel_all, ""), (self.btn_test, ""),
+                        (self.btn_checkup, ""),
                         (self.btn_rem_files, ""), (self.btn_clear_files, "")):
             w.setObjectName(name)
         self.btn_sel_all.setText("Select All"); self.btn_rem_files.setText("Remove")
@@ -3144,7 +3119,8 @@ class MainWindow(QMainWindow):
         L.addWidget(self.pbar)
         L.addWidget(self.table, 1)
 
-        br = QHBoxLayout(); br.addStretch()
+        br = QHBoxLayout()
+        br.addWidget(self.btn_test); br.addWidget(self.btn_checkup); br.addStretch()
         br.addWidget(self.btn_remove)
         br.addWidget(self.btn_undo)
         self.btn_rename.setFixedWidth(160)
@@ -3153,7 +3129,7 @@ class MainWindow(QMainWindow):
         # leave them; show everything Classic uses
         for w in (self.src, self.btn_browse, self.combo, self.btn_preview, self.file_list,
                   self.btn_sel_all, self.btn_rem_files, self.btn_clear_files, self.table,
-                  self.btn_remove, self.btn_undo, self.btn_rename):
+                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_test, self.btn_checkup):
             w.show()
 
     def _arrange_modern(self, root):
@@ -3180,6 +3156,8 @@ class MainWindow(QMainWindow):
         self.file_list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.file_list.setMinimumHeight(0)
         self.btn_rename.setMinimumWidth(150); self.btn_rename.setMaximumWidth(16777215)
+        for b in (self.btn_test, self.btn_checkup):
+            b.setObjectName("flat")
 
         outer = QVBoxLayout(root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
 
@@ -3200,7 +3178,7 @@ class MainWindow(QMainWindow):
         r2.addWidget(self.match_combo); r2.addWidget(self.tvdb_edit)
         r2.addSpacing(10)
         r2.addWidget(self.lib_label, 1); r2.addWidget(self.btn_change_lib)
-        r2.addSpacing(6); r2.addWidget(self.btn_presets)
+        r2.addSpacing(6); r2.addWidget(self.btn_checkup); r2.addWidget(self.btn_presets)
         tl.addLayout(r2)
         outer.addWidget(top)
         outer.addWidget(self.pbar)
@@ -3217,6 +3195,7 @@ class MainWindow(QMainWindow):
         for b in (self.btn_sel_all, self.btn_rem_files, self.btn_clear_files):
             fh.addWidget(b)
         fl.addLayout(fh)
+        files.setMinimumWidth(max(290, fh.sizeHint().width() + 26))      # (a style's fonts can be wider)
         self._files_stack = QStackedWidget()
         self._files_stack.addWidget(self.drop_zone); self._files_stack.addWidget(self.file_list)
         fl.addWidget(self._files_stack, 1)
@@ -3226,7 +3205,7 @@ class MainWindow(QMainWindow):
         pl = QVBoxLayout(preview); pl.setContentsMargins(12, 10, 12, 10); pl.setSpacing(6)
         ph = QHBoxLayout()
         ph.addWidget(self._pane_title("Preview")); ph.addSpacing(4); ph.addWidget(self.preview_count); ph.addStretch()
-        ph.addWidget(self.btn_fix)
+        ph.addWidget(self.btn_test); ph.addWidget(self.btn_fix)
         pl.addLayout(ph)
         self._preview_stack = QStackedWidget()
         self._preview_stack.addWidget(self.preview_empty); self._preview_stack.addWidget(self.table)
@@ -3253,7 +3232,8 @@ class MainWindow(QMainWindow):
         for w in (self.src, self.btn_browse, self.btn_preview, self.seg, self.match_combo,
                   self.lib_label, self.btn_change_lib, self.files_count, self.preview_count,
                   self.btn_sel_all, self.btn_rem_files, self.btn_clear_files, self.summary,
-                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_fix, self.btn_presets):
+                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_fix, self.btn_test, self.btn_presets,
+                  self.btn_checkup):
             w.show()
         self._update_panel_orientation()
 
@@ -3445,6 +3425,9 @@ class MainWindow(QMainWindow):
                 cfg_save(self.cfg)
             return
         self.watcher.stop()
+        self._stop_checker()
+        if self._checkup is not None:
+            self._checkup.quit()
         self._closed = True
         self._update_timer.stop()
         if self.tray is not None:
@@ -3607,6 +3590,8 @@ class MainWindow(QMainWindow):
             self.cfg.get("show_detected", True),
             self.cfg.get("show_full_path", True),
         )
+        if self._checkup is not None:
+            self._checkup.refresh(self.cfg, looks.palette_for(self.cfg))
         if (self.cfg.get("layout", "modern"), self.cfg.get("style")) != (self._layout_name, self._style_name):
             self._apply_layout()
         else:
@@ -3666,6 +3651,8 @@ class MainWindow(QMainWindow):
         if look is not None:
             self.details.show_candidate(None)     # its hint in the style's colour
         self._update_details()
+        if self._checkup is not None:
+            self._checkup.refresh(self.cfg, pal)
 
     def _update_theme_menu(self):
         chosen = self._look.key if self._look is not None else "classic"
@@ -4078,9 +4065,13 @@ class MainWindow(QMainWindow):
         """Rename (move / copy / hard-link) the groups and clean up empty
         folders under cleanup_root (default: the source folder).
         Returns (result, status message)."""
+        waiting = self._stop_checker()
         result, msg = place_groups(self.renamer, groups, dst, self.cfg.get("rename_action", "move"), source,
                                    cleanup_root or self.src.text().strip(),
                                    self.cfg.get("cleanup_empty_folders", True))
+        placed = {os.path.normcase(str(op.src)): op.dst for op in result.succeeded}
+        self._start_checker([(placed.get(os.path.normcase(str(v)), v),
+                              [placed.get(os.path.normcase(str(x)), x) for x in subs]) for v, subs in waiting])
         # Placed files are done; drop them from the list
         self._purge_files_from_list([op.src for op in result.succeeded])
         self._update_undo_buttons()
@@ -4089,8 +4080,22 @@ class MainWindow(QMainWindow):
     def _undo(self):
         if not self.renamer.can_undo():
             return
-        result = self.renamer.undo_last()
-        self._report_undo(result)
+        self._report_undo(self._quietly(self.renamer.undo_last))
+
+    def _quietly(self, work):
+        """Do something while no downloaded subtitle is being tested: that keeps
+        the video open, and Windows doesn't move open files. Subtitles that were
+        moved or given another timing meanwhile aren't tested any more."""
+        def content(path):
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
+        waiting = [(v, {s: content(s) for s in subs}) for v, subs in self._stop_checker()]
+        result = work()
+        self._start_checker([(v, same) for v, before in waiting
+                             if (same := [s for s, text in before.items() if text and content(s) == text]) and v.exists()])
+        return result
 
     def _report_undo(self, result):
         ok_count = len(result.succeeded)
@@ -4105,7 +4110,7 @@ class MainWindow(QMainWindow):
         self._update_undo_buttons()
 
     def _show_history(self):
-        dlg = HistoryDialog(self.renamer, self)
+        dlg = HistoryDialog(self.renamer, self, lambda b: self._quietly(lambda: self.renamer.undo_batch(b)))
         dlg.exec()
         if dlg.undo_results:
             self._report_undo(dlg.undo_results[-1])
@@ -4166,7 +4171,8 @@ class MainWindow(QMainWindow):
         tips = {"Aired order": "Name episodes in the order they were first broadcast (the usual order)",
                 "DVD order": "Name episodes in their DVD order",
                 "Streaming order": "Name episodes in their streaming order",
-                "Absolute order": "Number episodes 1, 2, 3, … across all seasons",
+                "Absolute order": "Number episodes 1, 2, 3, … across all seasons, as one long season 1\n"
+                                  "(S01E1071), the way media servers read absolute order",
                 "Strip episode numbers": "Ignore the numbers in the names, find each episode by its title, "
                                          "then name it in the order you pick"}
         for name in BUILTIN_PRESETS:
@@ -4629,39 +4635,201 @@ class MainWindow(QMainWindow):
             if parts:
                 log.info("After renaming: " + " · ".join(parts))
                 self.status.showMessage("After renaming: " + " · ".join(parts))
+            self._fix_downloaded(downloaded)
         self.jobs.run(lambda: run_after_rename(videos, paths, media_type, subtitles, server), done)
 
-    def _fix_timing(self):
-        """Free: the player that makes a video's subtitles fit, for the
-        selected row or, without one, for a video picked from disk."""
+    def _files_menu(self, pos):
+        """Right-click in the file list."""
+        item = self.file_list.itemAt(pos)
+        if item is None:
+            return
+        path = item.data(256)
+        menu = QMenu(self)
+        act = menu.addAction("Test Subtitles…")
+        act.triggered.connect(lambda: self._test_subtitles(path))
+        act = menu.addAction("Show in Folder")
+        act.triggered.connect(lambda: show_in_folder(path))
+        menu.addSeparator()
+        act = menu.addAction("Remove From List")
+        act.triggered.connect(self._remove_selected_files)
+        menu.exec(self.file_list.viewport().mapToGlobal(pos))
+
+    def _video_in_view(self):
+        """The file meant by Test Subtitles: the selected one, else the first
+        video of the preview or the file list, else None."""
+        cands, rows = self.table.get_cands(), sorted(self.table.selected_rows())
+        if rows and rows[0] < len(cands):
+            return cands[rows[0]].source
+        chosen = [i.data(256) for i in self.file_list.selectedItems()]
+        listed = [self.file_list.item(i).data(256) for i in range(self.file_list.count())]
+        files = chosen or [c.source for c in cands] or listed
+        return next((f for f in files if f.suffix.lower() in VIDEO_EXT), files[0] if files else None)
+
+    def _test_subtitles(self, path=None):
+        """Free: the player that shows a video with its subtitles, tells
+        whether they fit and moves them. Without a path: the selected file, or
+        a video picked from disk."""
         if self._scanning:
             self.status.showMessage("Wait for the preview to finish first.")
             return
-        rows, cands = self._rows_for_action(), self.table.get_cands()
-        path = cands[rows[0]].source if rows and rows[0] < len(cands) else None
-        if path is None:
-            path = self._pick_video("Choose a Video", self.src.text().strip())
+        path = path or self._video_in_view() or self._pick_video("Choose a Video", self.src.text().strip())
         subtitle = None
         if path is not None and path.suffix.lower() in SUB_EXT:
             subtitle = path
             path = find_video_of(subtitle) or self._pick_video(f"Which Video Is {subtitle.name} For?",
                                                                str(subtitle.parent))
-        if path is None:
-            return
-        if not path.exists():
-            self.status.showMessage(f"File not found: {path}")
-            return
+        if path is not None:
+            self._open_player(path, subtitle)
+
+    def _player(self):
+        """The module with the video windows, or None (with a message)."""
         try:
             import player
+            return player
         except ImportError as e:              # running from source without everything installed
-            QMessageBox.information(self, "Fix Subtitle Timing", f"This copy of PathRenamer can't play videos:\n{e}")
-            return
-        dlg = player.TimingDialog(path, self.renamer, find_subtitle_siblings(path), subtitle, self)
-        dlg.exec()
+            QMessageBox.information(self, "Test Subtitles", f"This copy of PathRenamer can't play videos:\n{e}")
+
+    def _open_player(self, video, subtitle=None):
+        """The Test Subtitles window; the subtitles that were given a new timing."""
+        if not video.exists():
+            self.status.showMessage(f"File not found: {video}")
+            return []
+        player = self._player()
+        if player is None:
+            return []
+        dlg = player.TimingDialog(video, self.renamer, find_subtitle_siblings(video), subtitle, self,
+                                  colors=looks.palette_for(self.cfg), volume=self.cfg.get("player_volume", 80))
+        self._quietly(dlg.exec)
         dlg.deleteLater()
+        if dlg.volume.value() != self.cfg.get("player_volume", 80):
+            self.cfg["player_volume"] = dlg.volume.value()
+            cfg_save(self.cfg)
         if dlg.saved:
             self.status.showMessage(f"New timing saved for {dlg.saved[-1].name}. Undo puts the old one back.")
         self._update_undo_buttons()
+        return dlg.saved
+
+    def _test_all_subtitles(self, files=None):
+        """Free: tests the subtitles of these files, or of every video in the
+        preview or the file list, or of a folder when both are empty."""
+        if self._scanning:
+            self.status.showMessage("Wait for the preview to finish first.")
+            return
+        files = files or [c.source for c in self.table.get_cands()] or \
+            [self.file_list.item(i).data(256) for i in range(self.file_list.count())]
+        if not files:
+            folder = QFileDialog.getExistingDirectory(self, "Choose a Folder with Videos",
+                                                      self._get_destination() or self.src.text().strip())
+            files = scan_folder(folder) if folder else []
+            if folder and not files:
+                self.status.showMessage("No videos were found in that folder.")
+        videos = [f for f in files if f.suffix.lower() in VIDEO_EXT and f.exists()]
+        player = self._player() if videos else None
+        if player is None:
+            return
+        dlg = player.TestAllDialog(videos, self.renamer, find_subtitle_siblings,
+                                   self._checkup if self._checkup is not None and self._checkup.isActiveWindow() else self,
+                                   looks.palette_for(self.cfg), self._open_player)
+        self._quietly(dlg.exec)
+        dlg.deleteLater()
+        self._update_undo_buttons()
+
+    # ── the library check-up ─────────────────────────────────────────
+    def _open_checkup(self):
+        """Free: missing episodes, copies and unknown files of the library, in a
+        window next to this one."""
+        if self._checkup is None:
+            import checkup
+            self._checkup = checkup.CheckupWindow(
+                self.cfg, self, looks.palette_for(self.cfg), put_in_list=self._take_from_checkup,
+                choose=self._which_show, save=lambda: cfg_save(self.cfg), test_subtitles=self._test_all_subtitles)
+        else:
+            self._checkup.refresh(self.cfg, looks.palette_for(self.cfg))
+        self._checkup.show()
+        self._checkup.raise_()
+        self._checkup.activateWindow()
+
+    def _take_from_checkup(self, files, kind):
+        """Files from the check-up, to rename them or get subtitles for them."""
+        if self._scanning:
+            self.status.showMessage("Wait for the preview to finish first.")
+            return
+        index, there = self.MEDIA_TYPES.index(kind), self.file_list.count()
+        if there and index != self.combo.currentIndex():         # the list is for one kind at a time
+            B = QMessageBox.StandardButton
+            if QMessageBox.question(
+                    self._checkup, "Put in the List",
+                    f"The list in the main window has {there} file{'s' if there != 1 else ''} under "
+                    f"{self.combo.currentText()}. Clear it, and put {len(files)} there under "
+                    f"{self.combo.itemText(index)}?", B.Yes | B.No, B.No) != B.Yes:
+                return
+            self._clear_file_list()
+        self.combo.setCurrentIndex(index)
+        self._add_files_to_list(files)
+        self.show_window()
+        self.status.showMessage(f"{len(files)} file(s) from your library added. Click Preview to see their new names.")
+
+    def _which_show(self, found, engine):
+        """The user says which show a folder of the library is; it is remembered."""
+        dlg = MatchSelectorDialog(found.name, found.matches, self._checkup,
+                                  search=lambda text: engine.search_title(text, found.kind),
+                                  query=engine.guess(found.files[0], found.kind).title or found.name, files=found.files,
+                                  kind=found.kind)
+        if not dlg.exec() or not dlg.selected_match:
+            return None
+        m = dlg.selected_match
+        chosen = m.get("title") or m.get("show"), (m["src"], m["id"])
+        engine.remember(found.files[0], found.kind, *chosen)
+        return chosen
+
+    def _fix_downloaded(self, subtitles):
+        """Subtitles from the internet are often made for another version of
+        the video: move the new ones that clearly don't fit, in the background."""
+        if not subtitles or not self.cfg.get("subs_fix_timing", True):
+            return
+        self._start_checker([(video, [Path(p)]) for p in subtitles if (video := find_video_of(Path(p))) is not None])
+
+    def _start_checker(self, todo):
+        """Test these subtitles after the ones it is still busy with: [(video, [subtitles])]"""
+        try:
+            import player
+        except ImportError:                      # (running from source without everything installed)
+            return
+        if not todo:
+            return
+        todo = self._stop_checker() + todo
+        fixed = []
+
+        def tested(video, subtitle, timing, problem):
+            if timing is None or not timing.sure or timing.fits(subtitle.cues) or not subtitle.path.exists():
+                return
+            try:
+                write_atomic(subtitle.path, subtitle.retimed(timing.shift, timing.speed))
+            except OSError as e:
+                log.warning(f"{subtitle.path.name} couldn't be given its new timing: {e}")
+                return
+            log.info(f"{subtitle.path.name}: moved {player.moved(timing.shift)} to fit its video")
+            fixed.append(subtitle.path)
+
+        def finished():
+            self._stop_checker()
+            if fixed:
+                self.status.showMessage(f"{fixed[0].name} didn't fit its video and was moved." if len(fixed) == 1 else
+                                        f"{len(fixed)} downloaded subtitles didn't fit their videos and were moved.")
+        self._checker = player.SubtitleChecker(todo, self)
+        self._checker.tested.connect(tested)
+        self._checker.finished.connect(finished)
+        self._checker.start()
+
+    def _stop_checker(self):
+        """Stop testing downloaded subtitles (it keeps the video open); what was left to do."""
+        checker, self._checker = self._checker, None
+        if checker is None:
+            return []
+        left = list(checker.todo)
+        checker.stop()
+        checker.deleteLater()
+        return left
 
     def _pick_video(self, title, folder):
         name, _ = QFileDialog.getOpenFileName(
@@ -4714,6 +4882,7 @@ class MainWindow(QMainWindow):
             message = (f"Downloaded {len(saved)} subtitle(s)" if saved else
                        "No new subtitles found in your languages")
             self.status.showMessage(message)
+            self._fix_downloaded(saved)
             if saved and not self._scanning:
                 # look those rows up again, so the new subtitles go with their videos
                 again = [i for i, c in enumerate(self.table.get_cands())
@@ -4989,7 +5158,21 @@ def _show_running_copy(name):
     return True
 
 
+def self_test():
+    """Everything that is only loaded when it is used: is it in this copy? (The
+    release build starts the finished app with --self-test.)"""
+    try:
+        import checkup, library, player                     # noqa: F401
+        import numpy, sqlite3, webrtcvad                    # noqa: F401
+        return 0
+    except Exception as e:
+        log.critical(f"Something is missing in this copy: {e!r}")
+        return 1
+
+
 if __name__ == "__main__":
+    if "--self-test" in sys.argv[1:]:
+        sys.exit(self_test())
     app = QApplication(sys.argv)
     app.setApplicationName("PathRenamer")
     app.setApplicationVersion(APP_VERSION)

@@ -1,10 +1,11 @@
 """Episode orders (aired, DVD, streaming, absolute) and the built-in presets."""
 import json
+from pathlib import Path
 
 import pytest
 
 import core
-from conftest import make_files
+from conftest import fake_maze, make_files
 from core import BUILTIN_PRESETS, MatchEngine
 
 # Firefly-like: aired order differs from the DVD order
@@ -63,7 +64,43 @@ def test_streaming_and_dvd_fall_back_to_aired_without_a_list(tmp_path):
 
 def test_absolute_order_counts_across_seasons(tmp_path):
     cand = _name(tmp_path, "Firefly.S02E01.mkv", "absolute")
-    assert cand.dest_rel == "Firefly (2002)/Firefly 04 - Next Season.mkv"    # specials don't count
+    assert cand.dest_rel == "Firefly (2002)/Season 01/Firefly S01E04 - Next Season.mkv"      # specials don't count
+
+
+def test_absolute_order_leaves_specials_alone(tmp_path):
+    """A special called S01E01 would look like a copy of the first episode."""
+    cand = _name(tmp_path, "Firefly.S00E01.mkv", "absolute")
+    assert cand.dest_rel == "Firefly (2002)/Season 00/Firefly S00E01 - A Special.mkv"
+    cand = _name(tmp_path, "Firefly.S03E02.mkv", "absolute")        # not in any list
+    assert "/Season 03/Firefly S03E02" in cand.dest_rel and cand.confidence < 0.85
+
+
+def test_absolute_names_are_understood_again(tmp_path):
+    def name(file, order, picked=(None, None)):
+        maze = fake_maze(dict(id=8, name="Harbor Lights", year=2002,
+                              episodes=[(s, n, f"Part {s}.{n}") for s in (1, 2) for n in range(1, 15)]))
+        return core.MatchEngine({**core.DEFAULTS, "episode_tv": order}, tvmaze=maze).match_with_override(tmp_path / file, "tv", *picked)
+    first = name("Harbor.Lights.S02E03.mkv", "absolute")
+    assert first.dest_rel == "Harbor Lights (2002)/Season 01/Harbor Lights S01E17 - Part 2.3.mkv"
+    again = name(first.dest_rel, "absolute")
+    assert (again.dest_rel, again.season, again.episodes) == (first.dest_rel, 2, [3]) and again.confidence > 0.9
+    assert name(first.dest_rel, "aired").confidence < 0.85           # otherwise season 1 has no such episode
+    chosen = name(first.dest_rel, "absolute", ("Harbor Lights", ("tvmaze", 8)))        # also when the user picks the show
+    assert (chosen.dest_rel, chosen.confidence) == (first.dest_rel, 1.0)
+
+
+def test_long_shows_get_numbers_that_sort(tmp_path):
+    maze = fake_maze(dict(id=9, name="Endless Voyage", year=1999, genres=["Anime"],
+                          episodes=[(s, n, f"Part {s}.{n}") for s in range(1, 6) for n in range(1, 31)]))
+    engine = core.MatchEngine({**core.DEFAULTS, "episode_anime": "absolute"}, tvmaze=maze)
+    first = engine.match(tmp_path / "[Group] Endless Voyage - 07 [1080p].mkv", "anime").dest_rel
+    later = engine.match(tmp_path / "[Group] Endless Voyage - 63 [1080p].mkv", "anime").dest_rel
+    assert [Path(p).name for p in (first, later)] == ["Endless Voyage S01E007 - Part 1.7.mkv",
+                                                      "Endless Voyage S01E063 - Part 3.3.mkv"]
+    assert "/Season 00/Endless Voyage S00E01 " in engine.match(tmp_path / "Endless Voyage S00E01.mkv", "anime").dest_rel
+    # ... and are understood again
+    again = engine.match(tmp_path / "Endless Voyage (1999)" / "Season 01" / Path(later).name, "anime")
+    assert (again.season, again.episodes, again.dest_rel) == (3, [3], later)
 
 
 def test_anime_uses_its_own_order_setting(tmp_path):
@@ -180,6 +217,7 @@ TVDB_ORDERS = {
     "default": [_ep(1, 1, 1, 2), _ep(2, 1, 2, 3), _ep(11, 1, 11, 1), _ep(21, 2, 1, 15), _ep(99, 0, 1)],
     "dvd": [_ep(11, 1, 1), _ep(1, 1, 2), _ep(2, 1, 3), _ep(21, 2, 1)],
     "regional": [_ep(1, 3, 7), _ep(2, 3, 8)],
+    "absolute": [_ep(11, 1, 1), _ep(1, 1, 2), _ep(2, 1, 3), _ep(21, 1, 15), _ep(99, 0, 1)],
 }
 
 
@@ -195,6 +233,7 @@ def test_tvdb_orders(tvdb):
     assert client.order(78874, 1, [1], "dvd") == (1, [2])
     assert client.order(78874, 1, [1, 2], "dvd") == (1, [2, 3])
     assert client.order(78874, 1, [1], "absolute") == (1, [2])            # absoluteNumber
+    assert client.order(78874, 0, [1], "absolute") is None                # a special stays one
     assert client.order(78874, 1, [2], "streaming") == (3, [8])           # no "alternate": "regional"
     assert client.order(78874, 2, [1], "streaming") is None               # not in that order
     assert client.order(78874, 5, [1], "dvd") is None                     # unknown episode

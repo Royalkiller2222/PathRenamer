@@ -1,0 +1,52 @@
+<!--meta
+{"title": "Plex Dropped TheTVDB: What to Do With Your TV Library", "h1": "Plex dropped TheTVDB: what to do with your shows", "description": "Since December 3, 2026, Plex no longer gets TV data from TheTVDB. Which shows are affected, how to switch to TMDB, and how to rename files from DVD or absolute order.", "path": "/guides/plex-thetvdb-ended/", "nav": "/guides/", "priority": 0.9, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/plex-thetvdb-ended/", "TheTVDB in Plex"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › TheTVDB in Plex</nav>
+    <h1>Plex dropped TheTVDB: what to do with your shows</h1>
+    <p class="lead">Since December 3, 2026, Plex no longer gets new information about TV shows from TheTVDB. Most libraries don't notice. Shows in DVD or absolute order do, because their files are numbered for a list that isn't updated any more.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>Are you affected?</h2>
+  <div class="table-scroll"><table>
+    <tr><th>Your show</th><th>What happens</th><th>To do</th></tr>
+    <tr><td>Uses The Movie Database (Plex's default)</td><td>Nothing</td><td>Nothing</td></tr>
+    <tr><td>Uses TheTVDB, and has ended</td><td>Stays as it is</td><td>Nothing</td></tr>
+    <tr><td>Uses TheTVDB, and still runs</td><td>New episodes get no details</td><td>Switch it, see below</td></tr>
+    <tr><td>In a library with the old TheTVDB agent</td><td>New shows and episodes aren't matched</td><td>Move the library to the Plex TV Series agent</td></tr>
+  </table></div>
+  <p>Plex doesn't change existing libraries. Names with <code>{tvdb-…}</code> keep working too.</p>
+
+  <h2>Switch a show or a library</h2>
+  <ol>
+    <li>In Plex, click <strong>Edit</strong> on the show (or on the library).</li>
+    <li>Open <strong>Advanced</strong> and set <strong>Episode ordering</strong> to <strong>The Movie Database</strong>.</li>
+    <li>Refresh the metadata, and look whether the episodes still have the right titles.</li>
+  </ol>
+  <p>Titles fit? Then you're done. If they don't, the files are numbered for another order.</p>
+  <p>Plex says that TMDB's episode groups, which hold DVD and absolute orders, are now offered as episode orders too. If your show has a fitting group, choose it and leave the files alone.</p>
+
+  <h2>When the numbers no longer fit</h2>
+  <p>A file named <code>Firefly S01E01</code> after the DVD is episode 11 in the order it aired. The number in the name has to change, and doing that by hand for a long show is no fun. If the names contain the episode titles, PathRenamer can do it:</p>
+  <ol>
+    <li><a href="{{ root }}download/">Install PathRenamer</a> and drop the show's folder on its window.</li>
+    <li>Choose <strong>Presets → Strip episode numbers</strong>, and <strong>Aired order</strong> when it asks. It then ignores the old numbers and finds every episode by its title.</li>
+    <li>Click <strong>Preview</strong> and compare a few episodes with Plex. Files it isn't sure about are marked <strong>Check</strong>.</li>
+    <li>Click <strong>Rename Files</strong>. Undo brings the old names back.</li>
+  </ol>
+  <p>PathRenamer takes the aired order from TVmaze. It is the same as TMDB's for most shows, but not for all, so do check a few before you rename.</p>
+  <p>Files with running numbers (<code>Show - 063.mkv</code>) don't need their titles: PathRenamer turns the running number into season and episode by itself. For other files without titles, right-click a row and use <strong>Change Episode…</strong> or <strong>Number in Order…</strong>.</p>
+
+  <h2>Should you stay with TheTVDB's order?</h2>
+  <p>For a show that has ended and looks right, yes: there is nothing to gain. Plex keeps what it has. Jellyfin and Emby can still use TheTVDB.</p>
+
+  <div class="callout">
+    <p><strong>Not sure what you have?</strong> <a href="{{ root }}guides/missing-episodes/">Check your library</a> with PathRenamer: files whose number doesn't exist in a show are listed.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://forums.plex.tv/t/upcoming-change-thetvdb-metadata-support-ending-on-december-3rd/946215">Plex: TheTVDB Metadata Support Ending on December 3rd</a>; <a href="https://support.plex.tv/articles/advanced-setting-plex-tv-series-agent/">Plex: Advanced Settings, Plex TV Series Agent</a>.</p>
+</article>

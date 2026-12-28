@@ -1,0 +1,49 @@
+<!--meta
+{"title": "Plex Subtitle Names: Languages, Forced and SDH (with Examples)", "h1": "How to name subtitles for Plex", "description": "How to name .srt and other subtitle files for Plex: language codes, forced and SDH subtitles, the Subs folder, and why a subtitle shows up as Unknown.", "path": "/guides/plex-subtitles/", "nav": "/guides/", "priority": 0.8, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/plex-subtitles/", "Subtitle names"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › Subtitle names</nav>
+    <h1>How to name subtitles for Plex</h1>
+    <p class="lead">Plex finds a subtitle by its file name. Give it the video's name and a language code, and it appears in the subtitle menu with the right language.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>The pattern</h2>
+<pre><code>Movies\
+  Avatar (2009)\
+    Avatar (2009).mkv
+    Avatar (2009).en.srt            English
+    Avatar (2009).es.srt            Spanish
+    Avatar (2009).en.forced.srt     English, only for foreign parts
+    Avatar (2009).en.sdh.srt        English for the deaf and hard of hearing</code></pre>
+  <p>The same for episodes: <code>Band of Brothers (2001) - S01E01.mkv</code> goes with <code>Band of Brothers (2001) - S01E01.en.srt</code>.</p>
+
+  <h2>Language codes</h2>
+  <p>Two letters (<code>en</code>, <code>es</code>, <code>fr</code>, <code>de</code>) or three (<code>eng</code>, <code>spa</code>, <code>fre</code>, <code>ger</code>) both work. Without a code, Plex shows the subtitle as <em>Unknown</em>, and picking your language automatically may not work.</p>
+
+  <h2>Forced subtitles</h2>
+  <p><code>.forced</code> marks subtitles that only translate the parts in another language, such as Elvish in <em>The Lord of the Rings</em>. Plex can then turn them on by itself, even when the sound is already in your language.</p>
+
+  <h2>SDH and closed captions</h2>
+  <p><code>.sdh</code> or <code>.cc</code> marks subtitles that also describe sounds (<em>[door slams]</em>). Plex lists them as SDH, so you can tell them from the normal ones.</p>
+
+  <h2>The Subs folder</h2>
+  <p>Many downloads come with their subtitles in a <code>Subs</code> folder, named <code>2_English.srt</code>. Since version 1.41.0, Plex Media Server also looks into a folder called <code>Subs</code> or <code>Subtitles</code> next to the video. But a name without the video's title still doesn't tell Plex, or your other apps, which video it belongs to. Named after the video and next to it, it works everywhere.</p>
+
+  <h2>Not showing up?</h2>
+  <ul>
+    <li><strong>The names must match exactly</strong>, apart from the code at the end. One extra dot or a missing year is enough.</li>
+    <li><strong>Scan the library</strong> after adding subtitles.</li>
+    <li><strong>Check the format.</strong> <code>.srt</code> works everywhere. Picture-based ones (<code>.sub</code> with <code>.idx</code>) often make Plex convert the video.</li>
+    <li><strong>They appear, but at the wrong time?</strong> See <a href="{{ root }}guides/subtitles-out-of-sync/">Subtitles out of sync</a>.</li>
+  </ul>
+
+  <div class="callout">
+    <p><strong>Let PathRenamer do it.</strong> It renames subtitles together with their video, finds the ones in <code>Subs</code> folders, and adds the language, <code>.forced</code> and <code>.sdh</code> by itself. The check of your library also lists the videos that have no subtitles yet.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://support.plex.tv/articles/200471133-adding-local-subtitles-to-your-media/">Plex: Adding Local Subtitles to Your Media</a>.</p>
+</article>

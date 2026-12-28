@@ -11,7 +11,7 @@ from typing import Optional, List, Dict, Tuple, Any
 
 from version import APP_VERSION
 from matching import (Clues, FileClue, Matcher, Part, Scored, LOOSE, Title, best_episode_title, country_name,
-                      episode_title_text, key as title_key, same_title, split_country)
+                      episode_title_text, key as title_key, same_title, split_country, title_likeness)
 
 # ── Logging / crash handler ───────────────────────────────────────────────────
 # PATHRENAMER_CONFIG_DIR picks another settings folder (Docker: /config)
@@ -149,6 +149,10 @@ DEFAULTS = {
     "show_details": True,          # modern: details panel under the preview
     "animations": True,            # modern: smooth panel animations
     "files_ratio": 0.3,            # modern: share of the window for the file list
+    "player_volume": 80,           # of the Test Subtitles window
+    "checkup_subtitles": False,    # Check My Library: also look for videos without subtitles
+    "checkup_whole_seasons": True, # ... and list seasons of which nothing is there
+    "checkup_hidden": [],          # ... but not these shows ("tvmaze:82") and seasons ("tvmaze:82:4")
     "rename_action": "move",       # "move" | "copy" | "hardlink" (keeps torrents seeding)
     "read_media_info": True,       # fill {res} {vc} {c} {ach} from the video when the name lacks them
     "presets": {},                 # name -> saved settings (PRESET_KEYS)
@@ -173,6 +177,7 @@ DEFAULTS = {
     "subs_languages": "English",
     "subs_auto": False,            # Pro: download missing subtitles after renaming
     "subs_hearing_impaired": False,
+    "subs_fix_timing": True,       # move downloaded subtitles that don't fit the video (needs the window)
     "opensubtitles_api_key": "",   # the user's own key (releases have one built in)
     "opensubtitles_username": "",
     "opensubtitles_password": "",  # encrypted
@@ -293,7 +298,7 @@ def _sub_matches_video(sub_stem, video_stem):
 # Folders next to a video that hold its subtitles (compared lower-case)
 SUBTITLE_DIR_NAMES = {"subs", "subtitles", "subtitle", "sub", "captions", "vobsub", "english", "字幕"}
 # S01E02 / 1x02, with the text before it (the show name)
-_EPISODE_TAG = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)|(?<![0-9])(\d{1,2})x(\d{2,3})(?!\d)")
+_EPISODE_TAG = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,5})(?!\d)|(?<![0-9])(\d{1,2})x(\d{2,3})(?!\d)")
 
 @functools.lru_cache(maxsize=8192)
 def _episode_tag(stem):
@@ -468,10 +473,12 @@ def _to_int(value, default):
     except (TypeError, ValueError):
         return default
 
-def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_type="dvd", episode_title=None, year="", episodes=None, air_date=None):
+def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_title=None, year="", episodes=None, air_date=None, digits=2):
     """episodes: all episode numbers in the file (multi-episode files become
     S01E01-E02, Plex's form). air_date: date-based shows become "2024-05-17"
-    inside a "Season 2024" folder, as Plex expects."""
+    inside a "Season 2024" folder, as Plex expects. digits: how many an episode's
+    number has at least (a show counted 1 to 1071 as one long season 1 sorts well
+    with 0063)."""
     if isinstance(show, list):
         show = show[0] if show else "Unknown"
     if isinstance(title, list):
@@ -496,10 +503,10 @@ def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_co
     e = eps[0]
 
     s00 = f"{s:02d}"
-    e00 = f"{e:02d}"
+    e00 = f"{e:0{digits}d}"
     if len(eps) > 1:
-        s00e00 = f"S{s00}E{e00}-E{eps[-1]:02d}"
-        abs00 = f"{e00}-{eps[-1]:02d}"
+        s00e00 = f"S{s00}E{e00}-E{eps[-1]:0{digits}d}"
+        abs00 = f"{e00}-{eps[-1]:0{digits}d}"
     else:
         s00e00 = f"S{s00}E{e00}"
         abs00 = e00
@@ -530,12 +537,6 @@ def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_co
 
     if not template or not template.strip():
         template = "{show} ({year})/Season {s00}/{show} {s00e00} - {title}"
-
-    if episode_type == "absolute":
-        template = template.replace("{s00e00}", "{abs00}")
-        # no season folder for absolute numbers ("Season {s00}/" would leave a folder called "Season")
-        template = re.sub(r"Season \{s(?:00)?\}[/\\]", "", template)
-        template = template.replace("{s00}", "")
 
     try:
         rel = template.format(**ctx)
@@ -737,20 +738,34 @@ class Renamer:
         return result
 
     def save_subtitle(self, path, data):
-        """Give a subtitle new content (its new timing). The version before is
-        kept in the settings folder, so this can be undone like a rename."""
-        path = Path(path)
+        """Give a subtitle new content (its new timing); see save_subtitles."""
+        for _, error in self.save_subtitles([(path, data)]):
+            raise error
+
+    def save_subtitles(self, files):
+        """New content (new timing) for subtitles: [(path, data)]. The versions
+        before are kept in the settings folder, so this can be undone like a
+        rename, all in one step. Returns [(path, OSError)] for the ones that
+        couldn't be written; those stay as they were."""
         folder = (self.history.path.parent if self.history.path else Path(tempfile.gettempdir())) / "subtitle originals"
-        folder.mkdir(parents=True, exist_ok=True)
-        # The name says what the subtitle is now, so undo can tell if it was changed since
-        kept = folder / f"{uuid.uuid4().hex[:8]}-{_fingerprint(data)}{path.suffix}"
-        shutil.copy2(str(path), str(kept))
-        write_atomic(path, data)
-        try:
-            self.history.add([(kept, path, "timing")])
-        except OSError as e:                      # (it can still be undone until the app is closed)
-            log.warning(f"Could not save the rename history: {e}")
-        if self.history.path:                     # originals of changes that left the history
+        done, failed = [], []
+        for path, data in files:
+            path = Path(path)
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                # The name says what the subtitle is now, so undo can tell if it was changed since
+                kept = folder / f"{uuid.uuid4().hex[:8]}-{_fingerprint(data)}{path.suffix}"
+                shutil.copy2(str(path), str(kept))
+                write_atomic(path, data)
+                done.append((kept, path, "timing"))
+            except OSError as e:
+                failed.append((path, e))
+        if done:
+            try:
+                self.history.add(done)
+            except OSError as e:                      # (it can still be undone until the app is closed)
+                log.warning(f"Could not save the rename history: {e}")
+        if self.history.path and folder.exists():     # originals of changes that left the history
             used = {op["src"] for b in self.history.batches() for op in b["ops"]}
             for old in folder.iterdir():
                 if str(old) not in used:
@@ -758,6 +773,7 @@ class Renamer:
                         old.unlink()
                     except OSError:
                         pass
+        return failed
 
     def can_undo(self):
         return self.history.last_undoable() is not None
@@ -850,6 +866,30 @@ def _title_score(query: str, candidate: str) -> float:
     return 0.4 * fuzz.token_set_ratio(q, c) + 0.6 * fuzz.token_sort_ratio(q, c)
 
 # ═══════════════════════════════════════════════════════════════════
+#  ANSWERS OF THE DATABASES
+# ═══════════════════════════════════════════════════════════════════
+class Recent(dict):
+    """What a database answered, kept for an hour: the files of a season ask the
+    same things. Not longer, because PathRenamer can run for weeks, and new
+    episodes come out."""
+    KEEP = 3600
+    clock = staticmethod(time.time)
+
+    def __setitem__(self, question, answer):
+        now = self.clock()
+        for old, (until, _) in list(self.items()):
+            if until + self.KEEP < now:              # (long gone: another thread may be reading the others)
+                self.pop(old, None)
+        super().__setitem__(question, (now + self.KEEP, answer))
+
+    def __getitem__(self, question):
+        return super().__getitem__(question)[1]
+
+    def __contains__(self, question):
+        return super().__contains__(question) and super().__getitem__(question)[0] > self.clock()
+
+
+# ═══════════════════════════════════════════════════════════════════
 #  API: TMDB
 # ═══════════════════════════════════════════════════════════════════
 class TMDBClient:
@@ -858,11 +898,19 @@ class TMDBClient:
         self.key = key
         self.s = requests.Session()
         self.s.params = {"api_key": key, "language": "en-US"}
+        self._cache = Recent()
     def _get(self, ep, **p):
+        question = (ep, tuple(sorted((k, str(v)) for k, v in p.items())))
+        if question in self._cache:
+            return self._cache[question]
         try:
             r = self.s.get(f"{self.BASE}{ep}", params=p, timeout=10)
-            r.raise_for_status(); return r.json()
-        except Exception: return None
+            r.raise_for_status()
+            data = r.json()
+        except Exception:
+            return None
+        self._cache[question] = data
+        return data
     name = "tmdb"
     @staticmethod
     def _as_title(kind, r):
@@ -891,6 +939,8 @@ class TMDBClient:
         full = self.title_by_id(t.ids["tmdb"], t.kind) if t.ids.get("tmdb") and t.kind == "movie" else None
         if full:
             t.merge(full)
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["tmdb"], kind) if ids.get("tmdb") else None
     def aliases(self, t):
         d = self._get(f"/{t.kind}/{t.ids['tmdb']}/alternative_titles") if t.ids.get("tmdb") else None
         return [x.get("title") for x in (d or {}).get("titles") or (d or {}).get("results") or []]
@@ -912,7 +962,7 @@ class CinemetaClient:
     name = "cinemeta"
     def __init__(self):
         self.s = requests.Session()
-        self._cache = {}
+        self._cache = Recent()
     def _get(self, ep):
         if ep in self._cache:
             return self._cache[ep]
@@ -946,6 +996,8 @@ class CinemetaClient:
     def title_by_id(self, imdb_id, kind):
         m = self._meta(imdb_id, kind)
         return self._as_title(kind, m) if m.get("name") else None
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["imdb"], kind) if ids.get("imdb") else None
     def complete(self, t):
         full = self.title_by_id(t.ids["imdb"], t.kind) if t.ids.get("imdb") else None
         if full:
@@ -977,7 +1029,7 @@ class TVMazeClient:
     kinds = ("tv",)
     def __init__(self):
         self.s = requests.Session()
-        self._cache = {}             # answers already fetched (a season pack asks the same things)
+        self._cache = Recent()
     def _get(self, ep, **p):
         key = (ep, tuple(sorted((k, str(v)) for k, v in p.items())))
         if key in self._cache:
@@ -1019,6 +1071,16 @@ class TVMazeClient:
     def title_by_id(self, show_id, kind="tv"):
         d = self._get(f"/shows/{show_id}")
         return self._as_title(d) if d else None
+    def by_number(self, kind, ids):
+        """The show with one of these numbers in a database (TVMaze knows IMDb's and TheTVDB's)."""
+        if kind != "tv":
+            return None
+        if ids.get("tvmaze"):
+            return self.title_by_id(ids["tvmaze"])
+        for param, k in (("imdb", "imdb"), ("thetvdb", "tvdb")):
+            d = self._get("/lookup/shows", **{param: ids[k]}) if ids.get(k) else None
+            if d:
+                return self._as_title(d)
     def aliases(self, t):
         d = self._get(f"/shows/{t.ids['tvmaze']}/akas") if t.ids.get("tvmaze") else None
         return [x.get("name") for x in d or []]
@@ -1026,17 +1088,12 @@ class TVMazeClient:
         if t.kind != "tv":
             return None
         if not t.ids.get("tvmaze"):
-            # Found in another database: the same show here, by its id
-            for param, k in (("imdb", "imdb"), ("thetvdb", "tvdb")):
-                d = self._get("/lookup/shows", **{param: t.ids[k]}) if t.ids.get(k) else None
-                if d:
-                    here = self._as_title(d)
-                    t.names.append(t.name)
-                    t.name = here.name
-                    t.merge(here)
-                    break
-            else:
+            here = self.by_number("tv", t.ids)      # found in another database: the same show here
+            if here is None:
                 return None
+            t.names.append(t.name)
+            t.name = here.name
+            t.merge(here)
         return self.get_episodes(t.ids["tvmaze"])
 
     def get_episodes(self, show_id):
@@ -1120,7 +1177,7 @@ class TVDBClient:
         self.api_key, self.pin = (api_key or "").strip(), (pin or "").strip()
         self.s = session or requests.Session()
         self.timeout = timeout
-        self._cache = {}
+        self._cache = Recent()
 
     def _token(self, fresh=False):
         key = (self.api_key, self.pin)
@@ -1184,6 +1241,8 @@ class TVDBClient:
     def title_by_id(self, series_id, kind="tv"):
         x = (self._get(f"/series/{series_id}") or {}).get("data")
         return Title("tv", x.get("name") or "", str(x.get("year") or ""), ids={"tvdb": series_id}) if x else None
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["tvdb"]) if kind == "tv" and ids.get("tvdb") else None
     def episode_list(self, t):
         return self.get_episodes(t.ids["tvdb"]) if t.ids.get("tvdb") else None
     def search_series(self, title, year=None):
@@ -1218,18 +1277,18 @@ class TVDBClient:
         """(season, episodes) in the order for aired numbers, or None."""
         aired = {(e["season"], e["number"]): e for e in self.get_episodes(series_id, "default")}
         wanted = [aired.get((season, n)) for n in episodes]
-        if not all(wanted):
+        if not all(wanted) or (order == "absolute" and not season):        # (specials aren't counted)
             return None
         if order == "absolute":
             numbers = [e.get("absolute") for e in wanted]
             if all(isinstance(n, int) and n > 0 for n in numbers):
-                return season, numbers
+                return 1, numbers
         for season_type in self.ORDERS.get(order, ()):
             listed = {e["id"]: (e["season"], e["number"]) for e in self.get_episodes(series_id, season_type)}
             mapped = [listed.get(e["id"]) for e in wanted]
             if all(mapped) and len({s for s, _ in mapped}) == 1:
                 if order == "absolute":
-                    return season, [n for _, n in mapped]
+                    return (1, [n for _, n in mapped]) if mapped[0][0] else None
                 return mapped[0][0], [n for _, n in mapped]
         return None
 
@@ -1309,14 +1368,17 @@ class AniDBClient:
     kinds = ("tv",)
     last_resort = True               # asked for shows only when the others know nothing
     def __init__(self):
-        self._names, self._ids, self._episodes = None, {}, {}      # id -> names; bare name -> ids
+        self._names, self._ids, self._episodes = {}, {}, {}       # id -> names; bare name -> ids
         self._seasons = None                                      # id -> (ids elsewhere, Part)
+        self._until = 0.0                                         # when the lists are read again
     def _ensure(self):
-        if self._names is not None: return
-        self._names = {}
+        """Reads the lists, and again every day: PathRenamer can run for weeks."""
+        if time.time() < self._until: return
         root = _weekly(TITLES_CACHE, "https://anidb.net/api/anime-titles.xml.gz",
                        **{"User-Agent": f"Mozilla/5.0 PathRenamer/{APP_VERSION}"})
+        self._until = time.time() + (86400 if root is not None else 3600)
         if root is None: return
+        all_names, all_ids = {}, {}
         LANG = "{http://www.w3.org/XML/1998/namespace}lang"
         for anime in root.findall("anime"):
             try: aid = int(anime.get("aid", "0"))
@@ -1325,9 +1387,10 @@ class AniDBClient:
                 return (not (t.get(LANG) == "en" and t.get("type") == "official"), t.get("type") != "main",
                         t.get(LANG) != "en")
             titles = [t for t in sorted(anime.findall("title"), key=order) if t.text and t.get("type") != "short"]
-            self._names[aid] = list(dict.fromkeys(t.text.strip() for t in titles))
-            for n in self._names[aid]:
-                self._ids.setdefault(_bare(n), []).append(aid)
+            all_names[aid] = list(dict.fromkeys(t.text.strip() for t in titles))
+            for n in all_names[aid]:
+                all_ids.setdefault(_bare(n), []).append(aid)
+        self._names, self._ids, self._episodes, self._seasons = all_names, all_ids, {}, None
     def _find(self, text):
         """Ids of the anime with this name (or nearly: a typo)."""
         self._ensure()
@@ -1342,7 +1405,7 @@ class AniDBClient:
     def other_names(self, text):
         return [n for aid in self._find(text)[:2] for n in self._names[aid] if n != text and n.isascii()][:4]
     def aliases(self, t):
-        return [n for aid in self._ids.get(_bare(t.name), [])[:2] for n in self._names[aid]] if self._names else []
+        return [n for aid in self._ids.get(_bare(t.name), [])[:2] for n in self._names[aid]]
     def titles(self, kind, text):
         found = [self.title_by_id(aid, kind) for aid in self._find(text)[:5]]
         # (a title without any id elsewhere: nothing says whether it is a movie)
@@ -1418,11 +1481,14 @@ _SUFFIX_FOLDERS = {"behindthescenes": "Behind The Scenes", "deleted": "Deleted S
 
 def _extras_folder(path: Path):
     """(the extras folder's Plex name, the release folder holding it) when the
-    file lies in an extras folder (at most two levels down), else (None, None)."""
+    file lies in an extras folder (at most two levels down), else (None, None).
+    "Extras/Season 1/Extras S01E01.mkv" is a show with that name."""
     for parent in list(Path(path).parents)[:2]:
-        kind = EXTRA_FOLDERS.get(re.sub(r"[\s._-]+", " ", parent.name).strip().lower())
+        name = re.sub(r"[\s._-]+", " ", parent.name).strip().lower()
+        kind = EXTRA_FOLDERS.get(name)
         if kind:
-            return kind, parent.parent
+            tag = _episode_tag(Path(path).stem)
+            return (None, None) if tag and _same_show(tag[0], name.replace(" ", "")) else (kind, parent.parent)
     return None, None
 
 
@@ -1532,25 +1598,34 @@ def derive_title_for(path: Path, media_type: str = "tv") -> str:
 
 CHOICES_FILE = _APP_DIR / "choices.json"
 
+def _number_text(ids):
+    """"|tvdb73244": the number in a name, to tell it from the same name with another one."""
+    return next((f"|{db}{ids[db]}" for db in ("tvdb", "imdb", "tmdb", "tvmaze", "anidb") if (ids or {}).get(db)), "")
+
+
 class Choices:
-    """The shows and movies the user picked, by the name in the files, so the
-    same name is matched the same way next time."""
+    """The shows and movies the user picked, by the name in the files (and the
+    database number in it), so the same name is matched the same way next time."""
     def __init__(self, path=None):
         self.path = Path(path or CHOICES_FILE)
+        self._all = self._read()
+    def _read(self):
         try:
-            self._all = json.loads(self.path.read_text("utf-8"))
+            kept = json.loads(self.path.read_text("utf-8"))
+            return kept if isinstance(kept, dict) else {}
         except (OSError, ValueError):
-            self._all = {}
+            return {}
     @staticmethod
-    def _key(kind, title, year):
-        return f"{'movie' if kind == 'movie' else 'tv'}|{title_key(title)}|{year or ''}"
-    def get(self, kind, title, year):
-        found = self._all.get(self._key(kind, title, year)) if title else None
+    def _key(kind, title, year, ids):
+        return f"{'movie' if kind == 'movie' else 'tv'}|{title_key(title)}|{year or ''}{_number_text(ids)}"
+    def get(self, kind, title, year, ids=None):
+        found = self._all.get(self._key(kind, title, year, ids)) if title or ids else None
         return (found["title"], (found["source"], found["id"])) if isinstance(found, dict) and found.get("id") else None
-    def remember(self, kind, title, year, chosen_title, chosen_id):
-        if not title or not chosen_id or not chosen_id[1]:
+    def remember(self, kind, title, year, chosen_title, chosen_id, ids=None):
+        if not (title or ids) or not chosen_id or not chosen_id[1]:
             return
-        key = self._key(kind, title, year)
+        key = self._key(kind, title, year, ids)
+        self._all = self._read() or self._all        # (another window or the watch folder may have added some)
         self._all.pop(key, None)
         self._all[key] = {"title": chosen_title, "source": chosen_id[0], "id": chosen_id[1]}
         self._all = dict(list(self._all.items())[-2000:])
@@ -1598,7 +1673,7 @@ class MatchEngine:
         """The same text for every file of one show (or movie)."""
         g = self.guess(path, media_type)
         bare, country = split_country(g.title)
-        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}"
+        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}{_number_text(g.ids)}"
 
     def plan(self, files, media_type):
         """Files of the same show (or movie) are matched together: ten
@@ -1615,21 +1690,32 @@ class MatchEngine:
         return FileClue(guess.season, list(guess.episodes), guess.date, guess,
                         self.cfg.get("episode_match") == "title")
 
+    def _about(self, path, media_type, guess, title):
+        """Clues about one file of a show that is known already."""
+        return Clues(media_type, [title], files=[self._clue(path, guess)],
+                     runs_on=self.cfg.get("episode_tv") == "absolute")
+
+    def clues(self, group, media_type):
+        """Everything the names of these files (all of one show or movie) say about it."""
+        guesses = [self.guess(f, media_type) for f in group]
+        names = [t for t, _ in Counter(t for g in guesses for t in g.titles or [g.title] if t).most_common()]
+        first = guesses[0].titles or [guesses[0].title]
+        clues = Clues(media_type, list(dict.fromkeys([*first, *names]))[:4], guesses[0].year,
+                      [self._clue(f, g) for f, g in zip(group, guesses)],
+                      release=any(set(g.raw or {}) & {"screen_size", "source", "video_codec", "audio_codec",
+                                                      "release_group", "edition"} for g in guesses),
+                      ids={db: n for g in reversed(guesses) for db, n in g.ids.items()},
+                      runs_on=self.cfg.get("episode_tv") == "absolute")
+        for f, c in list(zip(group, clues.files))[:3]:
+            c.minutes = getattr(self.media_info(f), "minutes", 0) or 0
+        return clues
+
     def result(self, path, media_type):
         """(matching.Result, this file's place in its group)."""
         group = self._groups.get((str(path), media_type)) or [path]
         key = (media_type, tuple(map(str, group)))
         if key not in self._results:
-            guesses = [self.guess(f, media_type) for f in group]
-            names = [t for t, _ in Counter(t for g in guesses for t in g.titles or [g.title] if t).most_common()]
-            first = guesses[0].titles or [guesses[0].title]
-            clues = Clues(media_type, list(dict.fromkeys([*first, *names]))[:4], guesses[0].year,
-                          [self._clue(f, g) for f, g in zip(group, guesses)],
-                          release=any(set(g.raw or {}) & {"screen_size", "source", "video_codec", "audio_codec",
-                                                          "release_group", "edition"} for g in guesses))
-            for f, c in list(zip(group, clues.files))[:3]:
-                c.minutes = getattr(self.media_info(f), "minutes", 0) or 0
-            r = self._results[key] = self.matcher.match(clues)
+            r = self._results[key] = self.matcher.match(self.clues(group, media_type))
             for x in r.ranked[:3]:
                 log.debug(f"  {x.title.name} ({x.title.year}): {x.chance:.0%}, "
                           + ", ".join(f"{t} {w:+.1f}" for w, t in x.why))
@@ -1690,7 +1776,8 @@ class MatchEngine:
 
     def _nothing_found(self, path, media_type):
         """Does the name (and its folders) lead nowhere?"""
-        if not self.guess(path, media_type).title:
+        guess = self.guess(path, media_type)
+        if not guess.title and not guess.ids:
             return True
         best = self.result(path, media_type)[0].best
         return best is None or best.chance < LOOSE
@@ -1808,7 +1895,7 @@ class MatchEngine:
             if by_file:
                 out = self._first(by_file, out)
             guess = self.guess(path, media_type)
-            known = self.choices.get(media_type, guess.title, guess.year)
+            known = self.choices.get(media_type, guess.title, guess.year, guess.ids)
             if known:
                 same = [m for m in out if (m["src"], str(m["id"])) == (known[1][0], str(known[1][1]))]
                 t = None if same else self._title(known[1], media_type, known[0])
@@ -1838,7 +1925,7 @@ class MatchEngine:
     def remember(self, path, media_type, title, chosen_id):
         """The user says what this file's name stands for."""
         guess = self.guess(path, media_type)
-        self.choices.remember(media_type, guess.title, guess.year, title, chosen_id)
+        self.choices.remember(media_type, guess.title, guess.year, title, chosen_id, guess.ids)
 
     def to_ask_about(self, files, media_type):
         """[(name, files)]: one entry per show or movie. Extras go with their
@@ -1882,6 +1969,16 @@ class MatchEngine:
             v = v[0] if v else default
         return v
 
+    def is_episode(self, path, media_type):
+        """Is "Show S01E02 - Behind the Scenes" the episode with that title,
+        and not a film about it?"""
+        if media_type == "movie" or _extras_folder(path)[0] or not _episode_tag(path.stem):
+            return False
+        r, place = self.result(path, media_type)
+        episode = (r.best.files or [None] * (place + 1))[place] if r.best else None
+        text = self._clue(path, self.guess(path, media_type)).text(r.best.title.name) if episode else ""
+        return any(title_likeness(text, t) >= 90 for t in episode.titles) if text else False
+
     def match_with_override(self, path, media_type, selected_title=None, selected_id=None,
                             season=None, episodes=None):
         """season / episodes: numbers chosen by the user for this file (Change
@@ -1919,14 +2016,16 @@ class MatchEngine:
                         audio_channels = audio_channels or info.audio_channels
 
             tags = (video_codec, audio_codec, audio_channels, media_source, resolution)
-            by_file = None if title or selected_title else self.by_fingerprint(path, media_type)
-            if not title and not selected_title and not by_file:
+            # A name can also be just a number: "{tvdb-73244}/S01E03.mkv"
+            numbered = not title and guess.ids and not self._nothing_found(path, media_type)
+            by_file = None if title or selected_title or numbered else self.by_fingerprint(path, media_type)
+            if not title and not selected_title and not by_file and not numbered:
                 return Candidate(path, path.name, media_type, 0.0,
                                  error="No title found in the file or folder name")
 
             # Which show or movie: picked by the user now, or before, or the best match
             found, chance, reason, episode, others = None, 0.0, "", None, []
-            known = None if selected_title or selected_id else self.choices.get(media_type, title, guess.year)
+            known = None if selected_title or selected_id else self.choices.get(media_type, title, guess.year, guess.ids)
             if selected_title or selected_id or known:
                 chosen_title, chosen_id = known or (selected_title or title, selected_id)
                 found, chance = self._title(chosen_id, media_type, chosen_title), 1.0
@@ -1934,15 +2033,15 @@ class MatchEngine:
                 what = "movie" if media_type == "movie" else "show"
                 reason = f"You chose this {what}" + (" before" if known else "")
                 if media_type != "movie":
-                    episode = self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
-            elif title and self.matcher.covers(media_type):
+                    episode = self.matcher.find_files(self._about(path, media_type, guess, title), found)[0]
+            elif (title or numbered) and self.matcher.covers(media_type):
                 r, place = self.result(path, media_type)
                 reason, others = r.reason(), self._best_matches(r, 6)
                 chance = r.best.chance if r.best else 0.0
                 if chance >= LOOSE:
                     found = r.best.title
                     if media_type != "movie":
-                        episode = (self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
+                        episode = (self.matcher.find_files(self._about(path, media_type, guess, title), found)[0]
                                    if chosen_numbers else (r.best.files or [None] * (place + 1))[place])
                 else:
                     by_file = self.by_fingerprint(path, media_type)
@@ -1962,7 +2061,7 @@ class MatchEngine:
                     by_file = None
             if by_file and media_type != "movie":
                 if chosen_numbers:
-                    episode = self.matcher.find_files(Clues(media_type, [found.name], files=[self._clue(path, guess)]), found)[0]
+                    episode = self.matcher.find_files(self._about(path, media_type, guess, found.name), found)[0]
                 else:
                     known, episode = self.known_file(path), (by_file[0].files or [None])[0]
                     guess.season, guess.episodes, guess.date = known.season, self._with_known(guess, known), None
@@ -1980,8 +2079,8 @@ class MatchEngine:
         """(season, episodes) in the chosen episode order for numbers in the
         aired order. TheTVDB first (with a key): its DVD, alternate (streaming)
         and absolute orders. Then TVMaze's alternate lists; absolute counts
-        every regular episode from the first. Numbers stay as they are when
-        neither has such an order for the show."""
+        every regular episode from the first, all in season 1. Numbers stay as
+        they are when neither has such an order for the show, and for specials."""
         if order not in ("dvd", "streaming", "absolute") or not episodes:
             return season, episodes
         if self.tvdb:
@@ -2002,7 +2101,7 @@ class MatchEngine:
                              key=lambda e: (e["season"], e["number"]))
             position = {(e["season"], e["number"]): i + 1 for i, e in enumerate(regular)}
             numbers = [position.get((season, n)) for n in episodes]
-            return (season, numbers) if all(numbers) else (season, episodes)
+            return (1, numbers) if all(numbers) else (season, episodes)
         alternate = self.tvmaze.get_alternate_order(show_id, order)
         if not alternate:
             return season, episodes
@@ -2050,8 +2149,11 @@ class MatchEngine:
         order = self.cfg.get(setting, "aired")
         name_season, name_eps = (season, numbers) if day else \
             self._in_order(found.ids.get("tvmaze") if found else None, season, numbers, order, show, year)
+        digits = 2
+        if order == "absolute" and found and name_season == 1:     # more than 99 episodes sort well with 001
+            digits = max(2, len(str(sum(1 for e in self.matcher.episodes(found) if e["season"]))))
         rel = fmt_tv(show, name_season, name_eps[0] if name_eps else None, ep_title, path.suffix.lower(), template, *tags,
-                     order, ep_title, year, episodes=name_eps, air_date=day)
+                     ep_title, year, episodes=name_eps, air_date=day, digits=digits)
         return self._candidate(path, rel, media_type, chance, tags, reason, title=show, season=season,
                                episodes=list(numbers), year=year)
 
@@ -2121,7 +2223,7 @@ def match_files(files, engine, media_type, dest_root, selected_overrides=None, e
         if f.suffix.lower() in SUB_EXT or str(f) in selected_overrides or str(f) in episode_overrides:
             continue
         kind, release = extra_kind(f)
-        if kind:
+        if kind and not engine.is_episode(f, media_type):
             extras.append((f, kind, release))
     extra_paths = {os.path.normcase(str(f)) for f, _, _ in extras}
     files = [f for f in files if os.path.normcase(str(f)) not in extra_paths]

@@ -40,6 +40,18 @@ def test_reads_the_length(name):
     assert 0.03 < read_media_info(SAMPLES / name).minutes * 60 < 0.05      # one frame
 
 
+@pytest.mark.parametrize("name, tracks", [
+    ("subtitles_inside.mkv", [("eng", "", False, False), ("ger", "Signs", True, False)]),
+    ("subtitles_inside.mp4", [("eng", "", False, False), ("ger", "", False, False)]),
+    ("h264_ac3_51.mkv", []), ("h264_aac_51.mp4", []),
+    ("chapters.mp4", []),                                # the names of chapters are a text track too
+    ("chapters_and_subtitles.mp4", [("eng", "", False, False)]),
+])
+def test_subtitles_inside_the_video(name, tracks):
+    found = read_media_info(SAMPLES / name).subtitles
+    assert [(t.language, t.name, t.forced, t.pictures) for t in found] == tracks
+
+
 @pytest.mark.parametrize("size, label", [
     ((3840, 2160), "2160p"), ((3840, 1600), "2160p"), ((4096, 1716), "2160p"),
     ((2560, 1440), "1440p"), ((1920, 1080), "1080p"), ((1920, 800), "1080p"),

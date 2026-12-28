@@ -2,6 +2,7 @@
 
     pathrenamer rename /downloads/Heat.1995.1080p.mkv --type movie --to /movies
     pathrenamer watch /downloads        (new downloads are renamed on their own)
+    pathrenamer check                   (missing episodes and copies in the library)
     pathrenamer undo | history | subtitles | scan | config | license | update
 
 Everything that is free in the Windows app is free here too: renaming,
@@ -58,7 +59,8 @@ CHOICES = {"media_server": ("plex", "jellyfin", "emby", "kodi"), "rename_action"
 WINDOW_KEYS = {"theme", "layout", "panel_mode", "density", "show_details", "animations", "files_ratio",
                "first_run", "show_media_info", "confirm_rename", "tray_on_close", "start_with_windows",
                "update_checked_at", "update_available", "update_skip_version", "last_source_folder",
-               "presets", "plex_client_id"}
+               "presets", "plex_client_id", "style", "player_volume", "subs_fix_timing", "checkup_subtitles",
+               "checkup_whole_seasons"}
 DAY = 86400
 
 
@@ -309,7 +311,7 @@ class Watcher:
         self.clock = clock
         self.lic = License(cfg)
         self.renamer = Renamer(RenameHistory(HISTORY_PATH))
-        self.engine = make_engine(cfg)
+        self.anidb = core.AniDBClient()          # (its long lists stay in memory)
         self.stop = threading.Event()
         self._next_house = 0.0
         self._next_update = 0.0
@@ -332,7 +334,9 @@ class Watcher:
         files = [p for p in paths if p.exists()]
         if not files:
             return
-        for kind, dst, cands in match(files, self.cfg, self.chosen, self.to, self.engine):
+        # A new engine every time: this runs for weeks, and a list of episodes
+        # from last week doesn't have this week's
+        for kind, dst, cands in match(files, self.cfg, self.chosen, self.to, make_engine(self.cfg, self.anidb)):
             allowed = self.rename
             sure = [c for c in cands if allowed and dst and verdict(c)[0] == "ok"
                     and c.source.suffix.lower() not in SUB_EXT]
@@ -476,6 +480,63 @@ def cmd_subtitles(args, cfg):
     for p in problems:
         say(f"  {p}")
     return 1 if problems else 0
+
+
+def cmd_check(args, cfg):
+    """What is missing in the library, there twice or not recognized. Changes nothing."""
+    import library
+    folders = library.folders_from_config(cfg)
+    if args.folders:
+        chosen = []
+        for raw in args.folders:
+            folder = Path(raw).expanduser()
+            if not folder.is_dir():
+                raise Stop(f"Not found: {folder}")
+            kind = args.type or next((k for k, root in folders if Path(root) in (folder, *folder.parents)), None)
+            if kind is None:
+                raise Stop(f"What is in {folder}? Add --type tv, --type movie or --type anime.")
+            chosen.append((kind, folder))
+        folders = chosen
+    elif args.type:
+        folders = [f for f in folders if f[0] == args.type]
+    if not folders:
+        raise Stop("No library folder is set. Set PATHRENAMER_TV, PATHRENAMER_MOVIES or PATHRENAMER_ANIME, or name a "
+                   "folder: pathrenamer check /media/tv --type tv")
+    languages = parse_languages(cfg.get("subs_languages", "")) or ["eng"] if args.subtitles else ()
+    check = library.LibraryCheck(library.library_engine(cfg), folders, languages)
+    live, found = sys.stderr.isatty(), {}
+    for f in check.run():
+        found[f.key or (f.kind, str(f.files[0]), bool(f.twice))] = f        # (a show found again replaces the first)
+        if live:
+            print(f"\r\x1b[K{check.done}/{check.total}  {check.now[:60]}", end="", file=sys.stderr, flush=True)
+    if live:
+        print("\r\x1b[K", end="", file=sys.stderr, flush=True)
+    found = sorted(found.values(), key=lambda f: f.title.lower())
+    for folder in check.unreachable:
+        print(f"Not found: {folder}", file=sys.stderr, flush=True)
+    if args.json:
+        say(json.dumps([library.as_dict(f) for f in found], ensure_ascii=False, indent=1))
+        return 0
+    hidden = set(cfg.get("checkup_hidden") or [])
+
+    def part(title, lines):
+        if lines:
+            say(f"\n{title}")
+            for line in lines:
+                say("  " + line)
+    missing = [(f, library.missing_lines(f, hidden, not args.gaps)) for f in found]
+    part("Missing", [line for f, lines in missing if lines
+                     for line in (f"{f.title}: {f.there} of {f.total} episodes are there", *("  " + x for x in lines))])
+    part("There twice", [line for f in found for c in f.twice for line in (c.name, *(
+        "  " + "  ".join(filter(None, (f"{check.quality(p)[0]}p" if check.quality(p)[0] else "", library.size_text(p),
+                                       str(p)))) for p in c.files))])
+    part("Not recognized", [f"{p}: {why}" for f in found for p, why in f.unknown])
+    part("Without subtitles", [str(p) for f in found for p in f.silent])
+    part("Coming up", [f"{library.day_text(f.upcoming['date'])}  {f.title} "
+                       f"{f.tag(f.upcoming['season'], f.upcoming['number'])} {f.upcoming.get('title') or ''}".rstrip()
+                       for f in sorted((f for f in found if f.upcoming), key=lambda f: f.upcoming["date"])])
+    say(f"\nChecked {check.shows} show(s) and {check.movies} movie(s). Nothing was changed.")
+    return 0
 
 
 def cmd_scan(args, cfg):
@@ -665,6 +726,14 @@ def build_parser():
     s.add_argument("paths", nargs="+", metavar="PATH")
     s.add_argument("--languages", help='e.g. "English, Spanish" (default: the settings)')
     s.add_argument("--type", choices=TYPES)
+    k = sub.add_parser("check", help="missing episodes, copies and unknown files in your library (free)",
+                       description="Goes through your library folders: which episodes are missing, what is there "
+                                   "twice, what can't be recognized, and what airs next. Changes nothing.")
+    k.add_argument("folders", nargs="*", metavar="FOLDER", help="default: the library folders in the settings")
+    k.add_argument("--type", choices=TYPES[1:], help="what is in these folders")
+    k.add_argument("--gaps", action="store_true", help="leave out seasons of which you have nothing")
+    k.add_argument("--subtitles", action="store_true", help="also list videos without subtitles (takes longer)")
+    k.add_argument("--json", action="store_true", help="everything as JSON, for other programs")
     sub.add_parser("scan", help="ask Plex, Jellyfin, Emby or Kodi to scan its libraries now (free)")
     ps = sub.add_parser("plex-signin", help="connect to your Plex server by signing in to Plex")
     ps.add_argument("--server", help="the server's name, if the account has more than one")
@@ -693,7 +762,7 @@ def build_parser():
 
 
 COMMANDS = {"rename": cmd_rename, "watch": cmd_watch, "undo": cmd_undo, "history": cmd_history,
-            "subtitles": cmd_subtitles, "scan": cmd_scan, "plex-signin": cmd_plex_signin, "config": cmd_config,
+            "subtitles": cmd_subtitles, "check": cmd_check, "scan": cmd_scan, "plex-signin": cmd_plex_signin, "config": cmd_config,
             "license": cmd_license, "update": cmd_update}
 
 

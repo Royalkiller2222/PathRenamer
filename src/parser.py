@@ -383,7 +383,7 @@ def _ints(values) -> List[int]:
     return out
 
 
-def _parse_sxxeyy(text: str):
+def parse_sxxeyy(text: str):
     """Explicit SxxEyy marker -> (season, [episodes], start) or None."""
     m = _SXXEYY.search(text)
     if not m:
@@ -668,7 +668,7 @@ def parse_release_name(name: str, media_type: str = "tv", folder: bool = False) 
     episodes = info.episodes if fansub else list(dict.fromkeys(g_eps))
     if not fansub:
         season, episodes = _fix_guessit_numbers(clean, spans, season, episodes, media_type)
-    explicit = None if fansub else _parse_sxxeyy(clean)
+    explicit = None if fansub else parse_sxxeyy(clean)
     override_start = None
     if explicit:
         season, episodes, pos = explicit
@@ -900,7 +900,7 @@ _SEASON_WORDS_FOLDER = (r"season|saison|temporada|staffel|stagione|seizoen|sezon
 _SEASON_FOLDER = re.compile(r"^(?:" + _SEASON_WORDS_FOLDER + r")[\s._-]*0*(?P<n>\d{1,3})(?![0-9])", re.I)
 # Folders that hold a show's files but are not the show folder: season, extras, subtitle folders...
 _SEASONISH_FOLDER_X = re.compile(
-    r"^(?:(?:" + _SEASON_WORDS_FOLDER + r")[\s._-]*\d{1,3}(?:[\s._-].*)?"
+    r"^(?:(?:" + _SEASON_WORDS_FOLDER + r")[\s._-]*(?:\d{1,3}|(?:19|20)\d{2})(?:[\s._-].*)?"      # "Season 2024": daily shows
     r"|s\d{1,3}e\d{1,4}"
     r"|specials?|extras?|minisodes?|featurettes?|bonus(?:es)?|subs?|subtitles?|samples?"
     r"|ovas?|oads?|webisodes?|shorts|behind the scenes|deleted scenes|interviews|trailers"
@@ -978,6 +978,26 @@ class MediaGuess:
     titles: List[str] = field(default_factory=list)     # every name it may go by, likeliest first
     aired: Optional[int] = None  # a year after the episode's number: when it aired, not the show's
     raw: dict = field(default_factory=dict)
+    ids: dict = field(default_factory=dict)      # numbers of the show or movie in databases: {"tvdb": 73244}
+
+
+# Sonarr, Radarr, Plex, Jellyfin and Emby write a show's number in a database
+# into names: "{tvdb-73244}", "[tmdbid-438631]", "[imdbid=tt1160419]"
+_ID_TAG = re.compile(r"[\s._-]*[\[{(]\s*(tvdb|tmdb|imdb|tvmaze|anidb)(?:id)?\s*[-=:\s]\s*((?:tt)?\d+)\s*[\]})]", re.I)
+_IMDB_NUMBER = re.compile(r"[\s._-]*[\[({]?(?<![A-Za-z0-9])(tt\d{7,9})(?![A-Za-z0-9])[\])}]?")
+
+
+def take_ids(name: str) -> Tuple[str, dict]:
+    """("The Office (2005)", {"tvdb": 73244}) for "The Office (2005) {tvdb-73244}"."""
+    ids = {}
+
+    def keep(db, number):
+        db, number = db.lower(), number.lower()
+        if (db == "imdb") == number.startswith("tt"):
+            ids.setdefault(db, number if db == "imdb" else int(number))
+        return ""
+    name = _ID_TAG.sub(lambda m: keep(m.group(1), m.group(2)), name)
+    return _IMDB_NUMBER.sub(lambda m: keep("imdb", m.group(1)), name), ids
 
 
 def _folder_title(name: str, media_type: str) -> Tuple[str, Optional[int], ReleaseInfo]:
@@ -1044,10 +1064,16 @@ def _analyse(path, media_type: str) -> Tuple[MediaGuess, str]:
     The file name decides when it carries the title itself. The folder decides
     when the file name has no title (or only an episode title or a scene short
     name), and gives the cleaner spelling when both agree."""
-    path = Path(path)
-    parts = path.parts
-    f = parse_release_name(path.name, media_type)
-    g = MediaGuess(raw=f.raw, episode_title=_clean_episode_title(f.episode_title), aired=f.aired)
+    parts, ids = list(Path(path).parts), {}
+    for i in range(len(parts) - 1, max(-1, len(parts) - 4), -1):       # the file, its folder, the show's folder
+        parts[i], found = take_ids(parts[i])
+        if media_type != "movie" and i == len(parts) - 1:
+            found.pop("imdb", None)            # in an episode's own name it is often the episode's number
+        elif media_type == "movie" and i < len(parts) - 2:
+            found = {}                         # above a movie's folder it is a collection's number
+        ids = {**found, **ids}
+    f = parse_release_name(parts[-1] if parts else "", media_type)
+    g = MediaGuess(raw=f.raw, episode_title=_clean_episode_title(f.episode_title), aired=f.aired, ids=ids)
 
     parent = parts[-2] if len(parts) >= 2 else ""
     folder_season = season_from_folder(parent)

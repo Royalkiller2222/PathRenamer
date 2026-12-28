@@ -242,3 +242,29 @@ def test_numbers_that_only_look_like_episodes():
     assert analyse_path("/x/Harbor Lights - 1.4GB.mkv", "tv").episodes == []
     g = analyse_path("/x/Harbor.S01E02.2004.720p.mkv", "tv")
     assert (g.episodes, g.year, g.aired) == ([2], None, 2004)
+
+
+@pytest.mark.parametrize("path, kind, ids", [
+    ("/tv/Harbor Lights (2002) {tvdb-73244}/Season 02/Harbor Lights (2002) - S02E05 - Title [WEBDL-1080p].mkv", "tv", {"tvdb": 73244}),
+    ("/tv/Harbor Lights (2002) [tvdbid-73244]/Season 02/S02E05.mkv", "tv", {"tvdb": 73244}),
+    ("/tv/Harbor Lights (2002) [imdbid=tt0386676]/Season 02/Harbor Lights - S02E05.mkv", "tv", {"imdb": "tt0386676"}),
+    ("Harbor Lights (2002) {tmdb-7} S02E05.mkv", "tv", {"tmdb": 7}),
+    ("/m/Harbor Lights (2002) {imdb-tt1160419}/Harbor Lights (2002) {tmdb-438631} {edition-IMAX}.mkv", "movie",
+     {"imdb": "tt1160419", "tmdb": 438631}),
+    ("/m/Harbor.Lights.2002.tt1160419.1080p.mkv", "movie", {"imdb": "tt1160419"}),
+    # A folder for several movies has a number of its own
+    ("/m/Harbor Collection {tmdb-8091}/Harbor Lights (2002)/Harbor Lights (2002).mkv", "movie", {}),
+    # In an episode's own name the IMDb number is often the episode's, not the show's
+    ("/tv/Harbor Lights (2002)/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {}),
+    ("/tv/Harbor Lights (2002) [imdbid=tt0386676]/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {"imdb": "tt0386676"}),
+])
+def test_numbers_in_databases_are_no_part_of_the_title(path, kind, ids):
+    g = analyse_path(path, kind)
+    assert (g.title, g.year, g.ids) == ("Harbor Lights", 2002, ids)
+    if kind == "tv":
+        assert (g.season, g.episodes) == (2, [5])
+
+
+def test_daily_shows_have_year_folders():
+    g = analyse_path("/tv/Evening Wire (1999)/Season 2025/Evening Wire - 2025-03-04 - Guest.mkv", "tv")
+    assert (g.title, g.year, g.date) == ("Evening Wire", 1999, datetime.date(2025, 3, 4))

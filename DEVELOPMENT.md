@@ -13,6 +13,8 @@ The Python source is in [`src/`](src/):
 | `src/matching.py` | Which show or movie is it: gathers candidates and weighs the evidence for each |
 | `src/version.py` | The version number (`APP_VERSION`) |
 | `src/parser.py` | Reads title, year, season and episode from release names and folders |
+| `src/library.py` | The library check-up without Qt: missing episodes, copies, unknown files |
+| `src/checkup.py` | The Check My Library window |
 | `src/scanner.py` | Subtitle language/flag detection and Plex subtitle names |
 | `src/themes.py` | Colour themes (palettes) and the stylesheets built from them |
 | `src/looks/` | The window styles (Marquee, Departures, Ink, Mixtape, Dusk) with their fonts and drawings |
@@ -24,7 +26,8 @@ The Python source is in [`src/`](src/):
 | `src/plex.py` | Plex scans and Sign in with Plex |
 | `src/opensubs.py` | OpenSubtitles.com search and download, and which movie or episode a file is by its fingerprint |
 | `src/subtiming.py` | Reads subtitle files, moves their times, and finds the timing that fits a video's sound (no Qt) |
-| `src/player.py` | The Fix Subtitle Timing window: plays the video, reads its sound |
+| `src/player.py` | The Test Subtitles windows: play the video, read its sound, move the subtitles |
+| `src/ui.py` | Small helpers several windows use: background jobs, wrapped table rows |
 | `src/automation.py` | After-rename jobs: subtitles, then the media server scan |
 | `src/licensing.py` | Free / Pro: trial, Polar license keys, the sealed license state |
 | `src/secret.py` | Encrypts tokens and passwords in config.json (Windows DPAPI) |
@@ -157,6 +160,33 @@ movie or episode subtitles were made for this exact file (`moviehash`). Uploads
 can be mislabeled, so this is capped at `FINGERPRINT` (80%): always "Check". It
 is not part of the benchmark, which has names but no video files.
 
+A name can also carry the show's number in a database (`{tvdb-73244}`,
+`[imdbid-tt0386676]`: Sonarr, Radarr, Plex, Jellyfin). `take_ids` in parser.py
+takes it out of the title, and the sources look it up with `by_number`. It is a
+strong clue, not the last word: a title and year that say otherwise win.
+
+### How the library check-up works
+
+`LibraryCheck.run()` (library.py) goes show folder by show folder. Eight of its
+files say which show it is, with the same matcher as a preview; only a sure match
+counts, the rest is "Not recognized". Then every file's numbers are compared with
+the show's episode list.
+
+- TVmaze and Cinemeta number about one show in six differently. The list that has
+  the most of the library's episodes is used.
+- A season's last one to three episodes that the other list doesn't have are
+  usually an hour-long finale counted twice, so they aren't reported unless the
+  library has one of them (or they are new).
+- Numbers past the end of season 1 are read as absolute ones (S01E63 = the 63rd of
+  all) only when there are more than three of them, or when the settings name shows
+  that way.
+- A copy is another file of the same episode or movie; the parts of one video (cd1,
+  cd2) aren't, and a film about an episode isn't the episode.
+- Answers are kept in `cache/library.db` in the settings folder: a day for running
+  shows, a week for the others. TVmaze is asked twice a second at most.
+- Measured on the real lists of 60 shows (7,500 files, 4% taken away): 1,013 of
+  1,016 gaps found, none reported wrongly.
+
 ### How subtitle timing works
 
 The method is [ffsubsync](https://github.com/smacke/ffsubsync)'s, without the
@@ -168,6 +198,21 @@ Changes slower than 15 seconds are filtered out first, or loud scenes would
 count for more than the talking. `Timing.clear` says how far the best place
 stands out; under `CLEAR` nothing is moved.
 
+The window starts listening when it opens and shows an answer as soon as
+`early_timing` is beyond doubt (often after 5 to 10 minutes of sound, read in
+seconds); the rest of the video then makes it exact. The subtitle always moves as
+a whole. `SubtitleChecker` does the same for many videos in a row: Test All
+Subtitles, and subtitles that were just downloaded.
+
+- The subtitle is drawn by Qt into the video (`QVideoSink.setSubtitleText`), so
+  it also shows in full screen. A paused picture has to be set again to change
+  its text (`Picture.say`). `tests/check_picture.py` looks at a real screen
+  whether that works; the release workflow runs it on Windows.
+- Never use `sender()` in a slot: while another thread runs Python slots it can
+  name that thread's object. Let the signal bring its sender.
+- Pass every Qt object that the video player's threads connect to through
+  `settle()`, or the window freezes now and then (see there).
+- `QMediaMetaData.keys()` crashes PyQt; ask for one key at a time.
 - Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
 - numpy and webrtcvad are only imported when needed. The Docker version
   doesn't have them, so core.py must not import them.
@@ -239,6 +284,9 @@ Actions**:
 | `POLAR_PORTAL_URL` | Variable | Your Polar customer portal link (Manage My License). |
 | `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key, for subtitles and for finding files by their fingerprint. Without it, users enter their own. |
 | `TVDB_API_KEY` | Secret | The app's TheTVDB API key, for DVD, streaming and absolute orders. Without it, users can enter their own (Settings → API Keys); otherwise those orders come from TVmaze. |
+
+The build also accepts the two Polar values as secrets, and warns on the run's page
+about every one of these that is missing.
 
 To start selling Pro:
 

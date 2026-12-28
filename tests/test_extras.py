@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import core
-from conftest import make_files
+from conftest import fake_maze, make_files
 from core import MatchEngine, Renamer, RenameHistory, extra_kind, extra_name, match_files, place_groups, rename_groups
 
 
@@ -65,6 +65,28 @@ def test_tv_extras_go_into_the_show_folder(tmp_path):
     cands = {c.source.name: c for c in _match(files, "tv", tmp_path / "lib")}
     assert cands["Gag Reel.mkv"].dest_rel == "Show/Featurettes/Gag Reel.mkv"
     assert cands["Gag Reel 2.mkv"].dest_rel == "Show/Featurettes/Gag Reel 2.mkv"
+
+
+def test_an_episode_called_behind_the_scenes(tmp_path):
+    """Its number and its title are the show's: it is no bonus material."""
+    maze = fake_maze(dict(id=1, name="Zoo Time", year=2015, episodes=[(1, 1, "Pilot"), (1, 2, "Behind the Scenes"), (1, 3, "Three")]))
+    files = make_files(tmp_path / "Zoo.Time.S01", "Zoo.Time.S01E01.720p.mkv", "Zoo.Time.S01E02.Behind.the.Scenes.720p.mkv",
+                       "Zoo.Time.S01E03.720p.mkv", "Zoo.Time.S01E03.Behind.the.Scenes.720p.mkv",
+                       "Featurettes/Zoo.Time.S01E02.Behind.the.Scenes.mkv")
+    engine = core.MatchEngine(dict(core.DEFAULTS), tvmaze=maze)
+    names = {c.source.relative_to(tmp_path / "Zoo.Time.S01").as_posix(): c.dest_rel
+             for c in core.match_files(files, engine, "tv", str(tmp_path / "lib"))}
+    assert names[files[1].name] == "Zoo Time (2015)/Season 01/Zoo Time S01E02 - Behind the Scenes.mkv"
+    assert names[files[3].name].startswith("Zoo Time (2015)/Behind The Scenes/")       # a film about episode 3
+    assert names["Featurettes/Zoo.Time.S01E02.Behind.the.Scenes.mkv"].startswith("Zoo Time (2015)/Featurettes/")
+
+
+def test_a_show_called_extras(tmp_path):
+    maze = fake_maze(dict(id=1, name="Extras", year=2005, episodes=[(1, 1, "Ben Stiller"), (1, 2, "Ross Kemp")]))
+    files = make_files(tmp_path, "Extras/Season 1/Extras S01E01.mkv", "Extras/Season 1/Extras S01E02.mkv")
+    engine = core.MatchEngine(dict(core.DEFAULTS), tvmaze=maze)
+    assert [c.dest_rel for c in core.match_files(files, engine, "tv", str(tmp_path / "lib"))] == [
+        "Extras (2005)/Season 01/Extras S01E01 - Ben Stiller.mkv", "Extras (2005)/Season 01/Extras S01E02 - Ross Kemp.mkv"]
 
 
 def test_two_extras_with_the_same_name_both_fit(tmp_path):

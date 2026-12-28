@@ -9,6 +9,7 @@ feature:
 |---|---|---|
 | Rename files and folders (`rename`), with undo and history | Yes | Yes |
 | Download subtitles by hand (`subtitles`) | Yes | Yes |
+| Find missing episodes and copies in your library (`check`) | Yes | Yes |
 | Ask Plex, Jellyfin, Emby or Kodi to scan (`scan`) | Yes | Yes |
 | Rename new downloads on their own (`watch`) | Yes | Yes |
 | The media server scans right after every rename | Yes | Yes |
@@ -108,6 +109,7 @@ Inside the container, run them as `pathrenamer COMMAND` (for example
 | `undo [ID]` | Put the last rename back, or the one with that ID |
 | `history` | List earlier renames and their IDs |
 | `subtitles PATH...` | Download missing subtitles (`--languages "English, Spanish"`) |
+| `check [FOLDER...]` | Which episodes are missing in your library, what is there twice or not recognized, and what airs next. Changes nothing. Options: `--gaps` (leave out seasons you have nothing of), `--subtitles` (also videos without subtitles), `--type tv\|movie\|anime` (what is in a folder), `--json` |
 | `scan` | Ask the media server to scan its movie and TV libraries |
 | `plex-signin` | Connect to your Plex server by signing in to Plex |
 | `config show` / `config set KEY VALUE` | Show or change settings |

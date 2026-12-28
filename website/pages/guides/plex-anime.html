@@ -1,0 +1,57 @@
+<!--meta
+{"title": "How to Name Anime for Plex: Seasons or Absolute Numbers", "h1": "How to name anime for Plex", "description": "Anime episodes are often counted straight through (One Piece 1071), but Plex wants seasons. How to name anime for Plex, Jellyfin and Emby, with seasons or in absolute order.", "path": "/guides/plex-anime/", "nav": "/guides/", "priority": 0.8, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/plex-anime/", "Anime"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › Anime</nav>
+    <h1>How to name anime for Plex</h1>
+    <p class="lead">Fansub releases count episodes straight through: <code>One Piece - 1071</code>. The databases behind Plex count them in seasons. That difference is the reason most anime problems in Plex start with the file name.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>The folder</h2>
+  <p>Anime series belong in a library of type <em>TV Shows</em>. It can be a library of its own. Anime films go to <em>Movies</em>.</p>
+
+  <h2>With seasons (the simple way)</h2>
+  <p>Name the files with the season and episode numbers of the database your server uses:</p>
+<pre><code>Anime\
+  Frieren - Beyond Journey's End (2023)\
+    Season 01\
+      Frieren - Beyond Journey's End (2023) - S01E05.mkv
+    Specials\
+      Frieren - Beyond Journey's End (2023) - S00E01.mkv</code></pre>
+  <p>Plex uses The Movie Database (TMDB) in the order the episodes aired, unless you choose another order. Jellyfin and Emby let you pick the database. When a new season is a show of its own in one place and a season in another, go by the one your server uses.</p>
+
+  <h2>In absolute order</h2>
+  <p>For long shows like One Piece it can be nicer to count from 1 to the newest episode. For a media server that is one very long first season:</p>
+<pre><code>Anime\
+  One Piece (1999)\
+    Season 01\
+      One Piece S01E1071.mkv</code></pre>
+  <ul>
+    <li>Keep the <code>S01E</code>. A name like <code>One Piece - 1071.mkv</code> is guesswork for most servers.</li>
+    <li>In Plex, open the show's <strong>Edit → Advanced</strong> and choose an absolute <strong>Episode ordering</strong>, if one is offered for the show. In Jellyfin it is the show's <strong>Display order</strong>.</li>
+    <li>Plex no longer gets updates from TheTVDB, where these orders used to come from. What that means is in <a href="{{ root }}guides/plex-thetvdb-ended/">Plex dropped TheTVDB</a>.</li>
+  </ul>
+
+  <h2>Specials, OVAs and films</h2>
+  <p>OVAs and specials are season 0: <code>S00E01</code> in a <code>Specials</code> or <code>Season 00</code> folder. Their numbers differ between databases more than anything else, so look them up on the show's page. A film that belongs to a series is a movie: <code>Your Name (2016)</code> in the Movies library.</p>
+
+  <h2>Renaming a folder of fansub files</h2>
+  <p>PathRenamer reads names like <code>[Group] One Piece - 1071 (1080p) [ABCD1234].mkv</code>, knows anime titles in many languages from AniDB, and turns the running number into season and episode.</p>
+  <ol>
+    <li><a href="{{ root }}download/">Install PathRenamer</a> and drop the folder on its window.</li>
+    <li>Choose <strong>Anime</strong>, or leave it on <strong>Auto</strong>, and click <strong>Preview</strong>.</li>
+    <li>For running numbers, choose <strong>Presets → Absolute order</strong> first.</li>
+    <li>Check the new names and click <strong>Rename Files</strong>.</li>
+  </ol>
+  <p>Wrong numbers in the names? <strong>Presets → Strip episode numbers</strong> goes by the episode titles instead.</p>
+
+  <div class="callout">
+    <p><strong>Free</strong>, for Windows and with <a href="{{ root }}download/#docker">Docker</a>. You see every new name before anything moves.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://support.plex.tv/articles/naming-and-organizing-your-tv-show-files/">Plex: Naming and Organizing Your TV Show Files</a>; <a href="https://support.plex.tv/articles/advanced-setting-plex-tv-series-agent/">Plex: Advanced Settings, Plex TV Series Agent</a>; <a href="https://forums.plex.tv/t/upcoming-change-thetvdb-metadata-support-ending-on-december-3rd/946215">Plex: TheTVDB Metadata Support Ending on December 3rd</a>; <a href="https://jellyfin.org/docs/general/server/media/shows/">Jellyfin: TV Shows</a>.</p>
+</article>
