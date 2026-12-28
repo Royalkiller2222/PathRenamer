@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from automation import languages_present
-from core import (CACHE_DIR, SUB_EXT, SURE, _same_show, detect_edition, extra_kind, find_subtitle_siblings, make_engine,
-                  scan_folder)
+from core import (CACHE_DIR, SUB_EXT, SURE, _extras_folder, _same_show, detect_edition, extra_kind,
+                  find_subtitle_siblings, make_engine, scan_folder)
 from matching import FileClue, find_episode, key as title_key
 from parser import is_seasonish_folder, parse_sxxeyy
 from scanner import LANGUAGE_WORDS, detect_subtitle_language
@@ -256,7 +256,7 @@ class LibraryCheck:
             if not root.is_dir():
                 self.unreachable.append(root)
                 continue
-            files = [f for f in scan_folder(str(root)) if str(f) not in seen and not extra_kind(f)[0]]
+            files = [f for f in scan_folder(str(root)) if str(f) not in seen and not self._is_extra(kind, root, f)]
             seen.update(map(str, files))
             if kind == "movie":
                 movies += files
@@ -270,6 +270,13 @@ class LibraryCheck:
             yield from self._shows(kind, root, folder, files)
             self.done += 1
         yield from self._movies(movies)
+
+    @staticmethod
+    def _is_extra(kind, root, f):
+        """Bonus material isn't counted. An episode can be called "Behind the
+        Scenes" though, and a show "Extras"."""
+        return bool(extra_kind(f)[0]) and (kind == "movie" or not parse_sxxeyy(f.stem)
+                                           or _extras_folder(f)[1] not in (None, root))
 
     # ── shows ──
     @staticmethod
@@ -316,7 +323,7 @@ class LibraryCheck:
                 self.shows += 1
                 self._known[number] = (folder if folder != root else files[0][0].parent, [])
             home, everything = self._known[number]
-            everything += files
+            everything[:] = [x for x in everything if x[0].exists()] + files       # (some may be in the Recycle Bin)
             yield self._show(kind, home, title, everything)
 
     def _part(self, kind, title, group):
@@ -373,9 +380,10 @@ class LibraryCheck:
         if not episodes:
             out.unknown.append((folder, f"{title.name}: the list of its episodes couldn't be loaded"))
         there = defaultdict(list)
-        for i, (f, clue, _) in enumerate(group):
+        for i, (f, clue, _) in sorted(enumerate(group), key=lambda x: bool(extra_kind(x[1][0])[0])):
             for spot in placed[best][i]:
-                there[spot].append(f)
+                if not (there[spot] and extra_kind(f)[0]):      # (a film about an episode that is there itself)
+                    there[spot].append(f)
             if not any(p[i] for p in placed) and episodes and clue.season != 0:
                 out.unknown.append((f, self._why_unknown(title, clue)))
         out.placed = {spot: list(dict.fromkeys(files)) for spot, files in there.items()}
@@ -549,7 +557,7 @@ class LibraryCheck:
     # ── subtitles ──
     def _silent(self, videos):
         """The videos without subtitles in any of the wanted languages, next to
-        them or inside them."""
+        them or inside them. Only the ones that can be looked into."""
         out = []
         for f in videos:
             if self.stopped:
@@ -559,7 +567,10 @@ class LibraryCheck:
             folder = (detect_subtitle_language(s, f.stem) for s in find_subtitle_siblings(f))       # (Subs, too)
             if any(language in self.languages and "forced" not in flags for language, flags in folder):
                 continue
-            tracks = getattr(self.engine.media_info(f), "subtitles", [])
+            info = self.engine.media_info(f)
+            if info is None:                   # (.ts, .wmv …) nothing tells what is inside
+                continue
+            tracks = getattr(info, "subtitles", [])
             inside = {LANGUAGE_WORDS.get(re.split(r"[-_]", t.language.lower())[0], "") for t in tracks if not t.forced}
             if not (inside & self.languages or any(not t.language and not t.forced for t in tracks)):
                 out.append(f)
@@ -614,4 +625,4 @@ def as_dict(found: Found) -> Dict:
             "missing": [{"season": s.number, "whole": s.whole, "episodes": s.missing} for s in found.seasons],
             "twice": [{"name": c.name, "files": [str(f) for f in c.files]} for c in found.twice],
             "unknown": [{"file": str(f), "why": why} for f, why in found.unknown],
-            "no_subtitles": [str(f) for f in found.silent]}
+            "no_subtitles": [str(f) for f in found.silent], "next": found.upcoming}

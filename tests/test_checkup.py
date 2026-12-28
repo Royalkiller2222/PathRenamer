@@ -6,6 +6,7 @@ import pytest
 
 import core
 import library
+from mediainfo import MediaInfo
 from conftest import fake_maze, make_files, wait_until
 from test_library import HARBOR, PATROL, season
 
@@ -203,8 +204,9 @@ def test_an_episode_without_any_file_left_is_missing(bin_, window, qapp, media):
     assert not any("Harbor" in r[0][0] for r in rows(d.twice))
 
 
-def test_a_film_in_the_bin_leaves_every_page(bin_, window, media):
+def test_a_film_in_the_bin_leaves_every_page(bin_, window, media, monkeypatch):
     _, d = window
+    monkeypatch.setattr(core, "read_media_info", lambda p: MediaInfo())
     d.with_subtitles.setChecked(True)
     folder = media / "movies/Old Film (1939)"
     bin_(folder, ["Old Film (1939) 480p.mkv"], "Old Film (1939) 480p.mkv")
@@ -275,6 +277,21 @@ def test_the_lists_as_text_and_for_excel(window, qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(out), ""))
     d.btn_save.click()
     assert out.read_text("utf-8").count("Old Film (1939)  ") == 2
+
+
+def test_chosen_rows_stay_chosen_while_it_goes_on(window, qapp):
+    """The pages are filled again and again; without a choice, the buttons mean the whole page."""
+    _, d = window
+    choose(d, 2, "Galaxy Patrol S01E09")
+    d._fill()
+    assert [i.text(0) for i in d.unknown.selectedItems()] == ["Galaxy Patrol S01E09.mkv"]
+    choose(d, 0, "Chapter 1.3")
+    d.missing.topLevelItem(0).setExpanded(True)
+    d._fill()
+    assert [i.text(0) for i in d.missing.selectedItems()] == ["3.  Chapter 1.3"] and d.missing.topLevelItem(0).isExpanded()
+    choose(d, 1, "720p.mkv")
+    d._fill()
+    assert d.btn_bin.isEnabled() and len(d.twice.selectedItems()) == 1
 
 
 def test_stopping_and_starting_again(window, qapp, monkeypatch):

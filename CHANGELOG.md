@@ -38,6 +38,10 @@
   subtitles a file has (their names when you hover).
 - Fixed: closing the video window, or jumping around in a video, could freeze
   PathRenamer.
+- Fixed: an episode whose title sounds like bonus material ("Behind the Scenes")
+  went into the show's extras, and the show "Extras" wasn't recognized.
+- Fixed: subtitles in a Subs folder weren't found for episodes with a number above
+  999.
 - Fixed: the Docker watch folder kept each show's list of episodes until it was
   restarted, so episodes that came out later weren't recognized ("The show has no
   S01E05"). The window did the same for previews made by hand. Answers of the

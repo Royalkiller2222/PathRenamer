@@ -80,6 +80,12 @@ def test_subs_folder_name_in_any_case(main, tmp_path):
         "Heat.1995/SUBS/Heat.1995.eng.srt", "Heat.1995/SubTitles/2_English.srt"]
 
 
+def test_subs_of_shows_with_more_than_a_thousand_episodes(main, tmp_path):
+    one, two = make_files(tmp_path / "One Piece", "One Piece S01E1071.mkv", "One Piece S01E1072.mkv")
+    make_files(tmp_path / "One Piece" / "Subs", "One.Piece.S01E1071.eng.srt", "One.Piece.S01E1072.eng.srt")
+    assert [s.name for s in main.find_subtitle_siblings(two)] == ["One.Piece.S01E1072.eng.srt"]
+
+
 def test_season_pack_subs_with_short_names(main, tmp_path):
     e1, e2 = make_files(tmp_path, "Lost.S01/Lost.S01E01.720p.BluRay.x264-GRP.mkv",
                         "Lost.S01/Lost.S01E02.720p.BluRay.x264-GRP.mkv")

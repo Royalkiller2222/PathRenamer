@@ -260,6 +260,32 @@ def test_without_a_connection_nothing_counts_as_complete(tmp_path):
         (tmp_path / "Harbor Lights", "Harbor Lights: the list of its episodes couldn't be loaded")]
 
 
+def test_episodes_that_sound_like_bonus_material(tmp_path):
+    zoo = dict(id=5, name="Zoo Time", year=2015, episodes=[(1, 1, "Pilot", "2015-01-01"), (1, 2, "Behind the Scenes", "2015-01-08"),
+                                                           (1, 3, "Three", "2015-01-15")])
+    extras = dict(id=6, name="Extras", year=2005, episodes=[(1, n, f"Guest {n}", f"2005-07-{n:02d}") for n in (1, 2)])
+    make_files(tmp_path, "Zoo Time/Zoo Time S01E01.mkv", "Zoo Time/Zoo Time S01E02 - Behind the Scenes.mkv",
+               "Zoo Time/Zoo Time S01E03.mkv", "Zoo Time/Zoo Time S01E03 - Behind the Scenes.mkv",       # a film about it
+               "Zoo Time/Featurettes/Zoo Time S01E01 - Making of.mkv",
+               "Extras/Season 1/Extras S01E01.mkv", "Extras/Season 1/Extras S01E02.mkv")
+    _, found = check([("tv", tmp_path)], zoo, extras)
+    assert sorted((f.name, f.there, f.total, len(f.twice), len(f.unknown)) for f in found) == [
+        ("Extras", 2, 2, 0, 0), ("Zoo Time", 3, 3, 0, 0)]
+
+
+def test_a_file_that_is_gone_does_not_come_back(tmp_path):
+    files = season(tmp_path, "Harbor Lights", 1, (1, 2))
+    second, = make_files(tmp_path, "Harbor Lights/Season 01/Harbor Lights S01E01 again.mkv")
+    unknown = season(tmp_path, "Qwerty", 1, (3,))
+    c, found = check([("tv", tmp_path)], HARBOR)
+    show, other = sorted(found, key=lambda f: f.id is None)
+    assert len(show.twice) == 1
+    second.unlink()                          # (in the Recycle Bin)
+    show.forget(second)
+    again, = c.again(other, ("Harbor Lights", ("tvmaze", 1)))
+    assert again.files == [*files, *unknown] and not again.twice and again.there == 3
+
+
 def test_a_file_the_show_does_not_have(tmp_path):
     season(tmp_path, "Galaxy Patrol", 1, (1, 2, 3, 4, 5, 9))
     make_files(tmp_path / "Galaxy Patrol", "Galaxy Patrol - behind the camera.mkv", "Extras/Making of.mkv")
@@ -330,9 +356,17 @@ def test_videos_without_subtitles(tmp_path, monkeypatch):
     assert sorted(f.name for f in found if f.silent) == ["Forced Only", "None", "Other Language"]
 
 
-def test_subtitles_in_a_folder_of_their_own_count(tmp_path):
+def test_videos_nobody_can_look_into_are_left_out(tmp_path):
+    """There may well be subtitles in a recording (.ts); saying "none" would be a guess."""
+    make_files(tmp_path, "Film (2001)/Film (2001).m2ts", "Other (2002)/Other (2002).ts")
+    _, found = check([("movie", tmp_path)], languages=["eng"])
+    assert not found
+
+
+def test_subtitles_in_a_folder_of_their_own_count(tmp_path, monkeypatch):
     make_files(tmp_path, "One (2001)/One (2001).mkv", "One (2001)/Subs/English.srt", "Two (2002)/Two (2002).mkv",
                "Two (2002)/Subs/German.srt")
+    monkeypatch.setattr(core, "read_media_info", lambda p: MediaInfo())
     _, found = check([("movie", tmp_path)], languages=["eng"])
     assert [f.name for f in found if f.silent] == ["Two"]
 
@@ -425,7 +459,8 @@ def home(tmp_path, monkeypatch):
     for var in list(cli.ENV_SETTINGS) + ["PATHRENAMER_LICENSE_KEY", "PATHRENAMER_DOCKER"]:
         monkeypatch.delenv(var, raising=False)
     core.cfg_save(dict(core.DEFAULTS, checkup_hidden=["tvmaze:1:3"]))
-    monkeypatch.setattr(library, "library_engine", lambda cfg: core.MatchEngine(cfg, tvmaze=fake_maze(HARBOR)))
+    monkeypatch.setattr(library, "library_engine", lambda cfg: core.MatchEngine(cfg, tvmaze=fake_maze(
+        dict(HARBOR, episodes=HARBOR["episodes"] + [(4, 1, "Soon", "2126-01-02")]))))
     season(tmp_path / "tv", "Harbor Lights", 1, (1, 2, 4, 5, 6))
     make_files(tmp_path / "movies", "Old Film (1939)/Old Film (1939) 1080p.mkv", "Old Film (1939)/Old Film (1939) 720p.mkv")
     return tmp_path
@@ -450,13 +485,16 @@ def test_check_command(home, capsys, monkeypatch):
     assert "Whole season" not in out and "Old Film" not in out
     code, out = run(capsys, "check", home / "movies", "--json")
     assert json.loads(out)[0]["twice"][0]["name"] == "Old Film (1939)"
+    code, out = run(capsys, "check", home / "tv", "--json")
+    assert {f["name"]: f["next"] for f in json.loads(out)}["Harbor Lights"]["date"] == "2126-01-02"
     (home / "other").mkdir()
     code, out = run(capsys, "check", home / "other")
     assert code == 1 and "--type" in out
 
 
 def test_check_finds_real_subtitles_inside(home, capsys, monkeypatch):
-    shutil.copy(SAMPLES / "subtitles_inside.mkv", home / "movies" / "Old Film (1939)" / "Old Film (1939) 1080p.mkv")
+    for sample, quality in (("subtitles_inside.mkv", "1080p"), ("h264_ac3_51.mkv", "720p")):
+        shutil.copy(SAMPLES / sample, home / "movies" / "Old Film (1939)" / f"Old Film (1939) {quality}.mkv")
     code, out = run(capsys, "check", home / "movies", "--type", "movie", "--subtitles")
     assert code == 0 and "Without subtitles" in out and "720p.mkv" in out.split("Without subtitles")[1]
     assert "1080p.mkv" not in out.split("Without subtitles")[1]

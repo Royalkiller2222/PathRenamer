@@ -11,7 +11,7 @@ from typing import Optional, List, Dict, Tuple, Any
 
 from version import APP_VERSION
 from matching import (Clues, FileClue, Matcher, Part, Scored, LOOSE, Title, best_episode_title, country_name,
-                      episode_title_text, key as title_key, same_title, split_country)
+                      episode_title_text, key as title_key, same_title, split_country, title_likeness)
 
 # ── Logging / crash handler ───────────────────────────────────────────────────
 # PATHRENAMER_CONFIG_DIR picks another settings folder (Docker: /config)
@@ -298,7 +298,7 @@ def _sub_matches_video(sub_stem, video_stem):
 # Folders next to a video that hold its subtitles (compared lower-case)
 SUBTITLE_DIR_NAMES = {"subs", "subtitles", "subtitle", "sub", "captions", "vobsub", "english", "字幕"}
 # S01E02 / 1x02, with the text before it (the show name)
-_EPISODE_TAG = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?!\d)|(?<![0-9])(\d{1,2})x(\d{2,3})(?!\d)")
+_EPISODE_TAG = re.compile(r"(?i)(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,5})(?!\d)|(?<![0-9])(\d{1,2})x(\d{2,3})(?!\d)")
 
 @functools.lru_cache(maxsize=8192)
 def _episode_tag(stem):
@@ -1481,11 +1481,14 @@ _SUFFIX_FOLDERS = {"behindthescenes": "Behind The Scenes", "deleted": "Deleted S
 
 def _extras_folder(path: Path):
     """(the extras folder's Plex name, the release folder holding it) when the
-    file lies in an extras folder (at most two levels down), else (None, None)."""
+    file lies in an extras folder (at most two levels down), else (None, None).
+    "Extras/Season 1/Extras S01E01.mkv" is a show with that name."""
     for parent in list(Path(path).parents)[:2]:
-        kind = EXTRA_FOLDERS.get(re.sub(r"[\s._-]+", " ", parent.name).strip().lower())
+        name = re.sub(r"[\s._-]+", " ", parent.name).strip().lower()
+        kind = EXTRA_FOLDERS.get(name)
         if kind:
-            return kind, parent.parent
+            tag = _episode_tag(Path(path).stem)
+            return (None, None) if tag and _same_show(tag[0], name.replace(" ", "")) else (kind, parent.parent)
     return None, None
 
 
@@ -1956,6 +1959,16 @@ class MatchEngine:
             v = v[0] if v else default
         return v
 
+    def is_episode(self, path, media_type):
+        """Is "Show S01E02 - Behind the Scenes" the episode with that title,
+        and not a film about it?"""
+        if media_type == "movie" or _extras_folder(path)[0] or not _episode_tag(path.stem):
+            return False
+        r, place = self.result(path, media_type)
+        episode = (r.best.files or [None] * (place + 1))[place] if r.best else None
+        text = self._clue(path, self.guess(path, media_type)).text(r.best.title.name) if episode else ""
+        return any(title_likeness(text, t) >= 90 for t in episode.titles) if text else False
+
     def match_with_override(self, path, media_type, selected_title=None, selected_id=None,
                             season=None, episodes=None):
         """season / episodes: numbers chosen by the user for this file (Change
@@ -2198,7 +2211,7 @@ def match_files(files, engine, media_type, dest_root, selected_overrides=None, e
         if f.suffix.lower() in SUB_EXT or str(f) in selected_overrides or str(f) in episode_overrides:
             continue
         kind, release = extra_kind(f)
-        if kind:
+        if kind and not engine.is_episode(f, media_type):
             extras.append((f, kind, release))
     extra_paths = {os.path.normcase(str(f)) for f, _, _ in extras}
     files = [f for f in files if os.path.normcase(str(f)) not in extra_paths]

@@ -13,7 +13,8 @@ from pathlib import Path
 from PyQt6.QtCore import QFile, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox,
-                             QProgressBar, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+                             QProgressBar, QPushButton, QTabWidget, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator,
+                             QVBoxLayout)
 
 import library
 from core import SUB_EXT, find_subtitle_siblings
@@ -352,15 +353,24 @@ class CheckupWindow(QDialog):
     def _hidden(self):
         return set(self.cfg.get("checkup_hidden") or [])
 
+    @staticmethod
+    def _row(item):
+        """Names a row, to find it again after the page was filled anew."""
+        what, names = (item.data(0, DATA) or (None, None))[1], []
+        while item is not None:
+            names.append(item.text(0).removeprefix(OPEN).removeprefix(CLOSED))
+            item = item.parent()
+        return (*names, str(what) if isinstance(what, Path) else "")
+
     def _fill(self):
-        """Everything found so far, by name; what was open stays open."""
+        """Everything found so far, by name; what was open or chosen stays so."""
         self._redraw.stop()
         began = time.monotonic()
         everything = sorted(self.found.values(), key=lambda f: f.title.lower())
         for tree, _ in self.pages:
             opened = {tree.topLevelItem(i).text(0)[3:] for i in range(tree.topLevelItemCount())
                       if tree.topLevelItem(i).isExpanded()}
-            at = tree.verticalScrollBar().value()
+            at, chosen = tree.verticalScrollBar().value(), {self._row(i) for i in tree.selectedItems()}
             tree.setUpdatesEnabled(False)
             tree.clear()
             {self.missing: self._fill_missing, self.twice: self._fill_twice, self.unknown: self._fill_unknown,
@@ -369,6 +379,11 @@ class CheckupWindow(QDialog):
                 item = tree.topLevelItem(i)
                 if item.childCount() and item.text(0)[3:] in opened:
                     item.setExpanded(True)
+            rows = QTreeWidgetItemIterator(tree) if chosen else None
+            while rows is not None and rows.value() is not None:
+                if self._row(rows.value()) in chosen:
+                    rows.value().setSelected(True)
+                rows += 1
             tree.setUpdatesEnabled(True)
             tree.verticalScrollBar().setValue(at)
         self._name_pages(everything)
