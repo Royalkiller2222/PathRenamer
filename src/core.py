@@ -473,10 +473,12 @@ def _to_int(value, default):
     except (TypeError, ValueError):
         return default
 
-def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_type="dvd", episode_title=None, year="", episodes=None, air_date=None):
+def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_type="dvd", episode_title=None, year="", episodes=None, air_date=None, digits=2):
     """episodes: all episode numbers in the file (multi-episode files become
     S01E01-E02, Plex's form). air_date: date-based shows become "2024-05-17"
-    inside a "Season 2024" folder, as Plex expects."""
+    inside a "Season 2024" folder, as Plex expects. Absolute numbers are one long
+    season 1 ("Season 01/One Piece S01E1071"), the only form that Plex, Jellyfin,
+    Emby and Kodi all read; digits: how many a number has at least."""
     if isinstance(show, list):
         show = show[0] if show else "Unknown"
     if isinstance(title, list):
@@ -494,17 +496,17 @@ def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_co
 
     if isinstance(episode, (list, tuple)):
         episodes, episode = list(episode), (episode[0] if episode else None)
-    s = _to_int(season, 1)
+    s = 1 if episode_type == "absolute" else _to_int(season, 1)
     eps = [n for n in (_to_int(x, None) for x in (episodes or [])) if n is not None]
     if not eps:
         eps = [_to_int(episode, 1)]
     e = eps[0]
 
     s00 = f"{s:02d}"
-    e00 = f"{e:02d}"
+    e00 = f"{e:0{digits}d}"
     if len(eps) > 1:
-        s00e00 = f"S{s00}E{e00}-E{eps[-1]:02d}"
-        abs00 = f"{e00}-{eps[-1]:02d}"
+        s00e00 = f"S{s00}E{e00}-E{eps[-1]:0{digits}d}"
+        abs00 = f"{e00}-{eps[-1]:0{digits}d}"
     else:
         s00e00 = f"S{s00}E{e00}"
         abs00 = e00
@@ -535,12 +537,6 @@ def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_co
 
     if not template or not template.strip():
         template = "{show} ({year})/Season {s00}/{show} {s00e00} - {title}"
-
-    if episode_type == "absolute":
-        template = template.replace("{s00e00}", "{abs00}")
-        # no season folder for absolute numbers ("Season {s00}/" would leave a folder called "Season")
-        template = re.sub(r"Season \{s(?:00)?\}[/\\]", "", template)
-        template = template.replace("{s00}", "")
 
     try:
         rel = template.format(**ctx)
@@ -2095,8 +2091,11 @@ class MatchEngine:
         order = self.cfg.get(setting, "aired")
         name_season, name_eps = (season, numbers) if day else \
             self._in_order(found.ids.get("tvmaze") if found else None, season, numbers, order, show, year)
+        digits = 2
+        if order == "absolute" and found:            # a show with more than 99 episodes sorts well with 001
+            digits = max(2, len(str(sum(1 for e in self.matcher.episodes(found) if e["season"]))))
         rel = fmt_tv(show, name_season, name_eps[0] if name_eps else None, ep_title, path.suffix.lower(), template, *tags,
-                     order, ep_title, year, episodes=name_eps, air_date=day)
+                     order, ep_title, year, episodes=name_eps, air_date=day, digits=digits)
         return self._candidate(path, rel, media_type, chance, tags, reason, title=show, season=season,
                                episodes=list(numbers), year=year)
 

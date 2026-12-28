@@ -1,0 +1,53 @@
+<!--meta
+{"title": "Plex Subtitles Out of Sync? How to Fix Them for Good", "h1": "Subtitles out of sync in Plex: how to fix them", "description": "Subtitles too early or too late in Plex? Shift them while you watch, use Plex's Auto-Sync, or fix the subtitle file once so it fits in every app. Free, also for a whole season.", "path": "/guides/subtitles-out-of-sync/", "nav": "/guides/", "priority": 0.9, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/subtitles-out-of-sync/", "Subtitles out of sync"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › Subtitles out of sync</nav>
+    <h1>Subtitles out of sync in Plex: how to fix them</h1>
+    <p class="lead">Subtitles that come too early or too late were usually made for another version of the video. You can shift them each time you watch, or fix the file once and be done.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>What kind of wrong is it?</h2>
+  <ul>
+    <li><strong>Always off by the same amount.</strong> The most common one: another intro or a cut-off start. Moving all subtitles by a few seconds fixes it.</li>
+    <li><strong>Fine at the start, worse and worse later.</strong> The subtitles were made for another speed, 25 pictures a second instead of 23.976 for example. They have to be stretched, not only moved.</li>
+    <li><strong>Suddenly off in the middle.</strong> Another cut of the film, or adverts in one of them. Look for other subtitles instead.</li>
+  </ul>
+
+  <h2>Shift them while you watch</h2>
+  <p>Many Plex apps have a subtitle offset in the playback settings. Plex says it works only with separate, text-based subtitle files such as <code>.srt</code>, not with subtitles inside the video or picture-based ones (PGS, VOBSUB). It changes how that app shows them, not the file.</p>
+
+  <h2>Plex's own Auto-Sync</h2>
+  <p>Plex can line up subtitles by itself, with some conditions:</p>
+  <ul>
+    <li>Plex Pass, for the server's owner and for the person watching (or their Plex Home).</li>
+    <li>Plex Media Server 1.41.0 or newer, which must have analyzed the video's voices first.</li>
+    <li>Separate <code>.srt</code> files only, not more than 30 seconds off.</li>
+  </ul>
+
+  <h2>Fix the file, for every app</h2>
+  <p>PathRenamer does this for free, on your own PC, and the result fits in Plex, Jellyfin, Emby, Kodi and every other player:</p>
+  <ol>
+    <li><a href="{{ root }}download/">Install PathRenamer</a> and drop the video on its window.</li>
+    <li>Select it and click <strong>▶ Test Subtitles</strong>. The video opens with its subtitles, and PathRenamer listens for where people talk. After a few seconds it says, for example, <em>The subtitles come 7.5 seconds too early.</em></li>
+    <li>Click <strong>Fix It</strong>. All subtitles move together. Wrong speeds are fixed too.</li>
+    <li>Play a few lines, then click <strong>Save New Timing</strong>. Undo brings the old timing back.</li>
+  </ol>
+  <p>When it isn't sure, it says so and changes nothing. You can then move the subtitles yourself with the buttons, or drag them under the talking. It works with <code>.srt</code>, <code>.ass</code>, <code>.ssa</code>, <code>.vtt</code> and <code>.smi</code> files.</p>
+
+  <h3>A whole season</h3>
+  <p><strong>Tools → Test All Subtitles…</strong> checks every video in the list, or in a folder, and fixes all the ones that are off with one click.</p>
+
+  <h2>Subtitles inside the video</h2>
+  <p>They can't be moved without rewriting the video. Get a separate subtitle file instead and put it next to the video, named as in <a href="{{ root }}guides/plex-subtitles/">Plex subtitle names</a>. PathRenamer can download one from OpenSubtitles.com and checks right away whether it fits.</p>
+
+  <div class="callout">
+    <p><strong>Free, and nothing leaves your PC.</strong> The listening happens on your own computer.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://support.plex.tv/articles/subtitle-offsets/">Plex: Subtitle Offsets</a>; <a href="https://support.plex.tv/articles/auto-sync-subtitles/">Plex: Auto-Sync Subtitles</a>.</p>
+</article>

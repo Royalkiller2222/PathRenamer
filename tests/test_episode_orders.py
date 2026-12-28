@@ -1,10 +1,11 @@
 """Episode orders (aired, DVD, streaming, absolute) and the built-in presets."""
 import json
+from pathlib import Path
 
 import pytest
 
 import core
-from conftest import make_files
+from conftest import fake_maze, make_files
 from core import BUILTIN_PRESETS, MatchEngine
 
 # Firefly-like: aired order differs from the DVD order
@@ -63,7 +64,20 @@ def test_streaming_and_dvd_fall_back_to_aired_without_a_list(tmp_path):
 
 def test_absolute_order_counts_across_seasons(tmp_path):
     cand = _name(tmp_path, "Firefly.S02E01.mkv", "absolute")
-    assert cand.dest_rel == "Firefly (2002)/Firefly 04 - Next Season.mkv"    # specials don't count
+    assert cand.dest_rel == "Firefly (2002)/Season 01/Firefly S01E04 - Next Season.mkv"      # specials don't count
+
+
+def test_long_shows_get_numbers_that_sort(tmp_path):
+    maze = fake_maze(dict(id=9, name="Endless Voyage", year=1999, genres=["Anime"],
+                          episodes=[(s, n, f"Part {s}.{n}") for s in range(1, 6) for n in range(1, 31)]))
+    engine = core.MatchEngine({**core.DEFAULTS, "episode_anime": "absolute"}, tvmaze=maze)
+    first = engine.match(tmp_path / "[Group] Endless Voyage - 07 [1080p].mkv", "anime").dest_rel
+    later = engine.match(tmp_path / "[Group] Endless Voyage - 63 [1080p].mkv", "anime").dest_rel
+    assert [Path(p).name for p in (first, later)] == ["Endless Voyage S01E007 - Part 1.7.mkv",
+                                                      "Endless Voyage S01E063 - Part 3.3.mkv"]
+    # ... and are understood again
+    again = engine.match(tmp_path / "Endless Voyage (1999)" / "Season 01" / Path(later).name, "anime")
+    assert (again.season, again.episodes, again.dest_rel) == (3, [3], later)
 
 
 def test_anime_uses_its_own_order_setting(tmp_path):

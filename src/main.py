@@ -2405,9 +2405,8 @@ class FormatEditorDialog(QDialog):
             "res": "1080p",
         }
         tpl = template
-        if episode_type == "absolute":
-            tpl = tpl.replace("{s00e00}", "{e00}")
-            tpl = tpl.replace("{s00}", "")
+        if episode_type == "absolute":           # the first episode of its second season
+            values.update(e="13", e00="13", s00e00="S01E13", title="Like, This Is the Legend of the Giant Snake")
         for key, val in values.items():
             tpl = tpl.replace("{" + key + "}", val)
         tpl = tpl.replace("{ext}", "mkv")
@@ -4165,7 +4164,8 @@ class MainWindow(QMainWindow):
         tips = {"Aired order": "Name episodes in the order they were first broadcast (the usual order)",
                 "DVD order": "Name episodes in their DVD order",
                 "Streaming order": "Name episodes in their streaming order",
-                "Absolute order": "Number episodes 1, 2, 3, … across all seasons",
+                "Absolute order": "Number episodes 1, 2, 3, … across all seasons, as one long season 1\n"
+                                  "(S01E1071), the way media servers read absolute order",
                 "Strip episode numbers": "Ignore the numbers in the names, find each episode by its title, "
                                          "then name it in the order you pick"}
         for name in BUILTIN_PRESETS:

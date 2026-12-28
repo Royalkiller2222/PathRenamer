@@ -1,0 +1,55 @@
+<!--meta
+{"title": "Plex Movie Editions: How to Name Director's Cuts and Extended Versions", "h1": "Movie editions in Plex: Director's Cut, Extended and more", "description": "Name movie editions for Plex with the {edition-...} tag: Director's Cut, Extended, IMAX. Folder and file examples, limits, Plex Pass, and the difference to 4K and 1080p versions.", "path": "/guides/plex-editions/", "nav": "/guides/", "priority": 0.7, "schema": ["article"], "crumbs": [["/", "Home"], ["/guides/", "Guides"], ["/guides/plex-editions/", "Movie editions"]]}
+-->
+<article class="wrap narrow article">
+  <div class="page-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ root }}">Home</a> › <a href="{{ root }}guides/">Guides</a> › Movie editions</nav>
+    <h1>Movie editions in Plex: Director's Cut, Extended and more</h1>
+    <p class="lead">You have the theatrical version and the Director's Cut of a film. With one small tag in the name, Plex shows them as two films side by side instead of one with a confusing choice.</p>
+    <p class="small">Updated {{ modified }}</p>
+  </div>
+
+  <h2>The tag</h2>
+  <p>Add <code>{edition-Name}</code> after the year. Plex recommends it in the folder and in the file, with a folder for each edition:</p>
+<pre><code>Movies\
+  Blade Runner (1982) {edition-Final Cut}\
+    Blade Runner (1982) {edition-Final Cut}.mkv
+  Blade Runner (1982) {edition-Director's Cut}\
+    Blade Runner (1982) {edition-Director's Cut}.mkv</code></pre>
+  <ul>
+    <li>The name is yours to choose, up to 32 characters.</li>
+    <li>Trailers and extras go into the folder of the edition they belong to.</li>
+    <li>Plex shows the edition's name with the title.</li>
+  </ul>
+
+  <h2>What you need</h2>
+  <ul>
+    <li><strong>Plex Pass</strong> for the owner of the server.</li>
+    <li>The current <strong>Plex Movie</strong> agent, not the legacy one, and Plex Media Server 1.28.1 or newer.</li>
+  </ul>
+
+  <h2>Edition or version?</h2>
+  <div class="table-scroll"><table>
+    <tr><th>You have</th><th>Name</th><th>In Plex</th></tr>
+    <tr><td>Another cut of the film</td><td><code>{edition-Extended}</code></td><td>Two films</td></tr>
+    <tr><td>The same cut in 1080p and 4K</td><td><code>Dune (2021) - 1080p.mkv</code>, <code>Dune (2021) - 2160p.mkv</code></td><td>One film with a choice of versions</td></tr>
+  </table></div>
+  <p>Different cuts without the tag end up as versions of one film, and share what you have watched.</p>
+
+  <h2>Before you rename</h2>
+  <p>Plex treats a renamed file as a new one, so what you have watched can be lost for it. For a film that is already in the library, Plex suggests adding the edition with <strong>Edit</strong> in its web app instead.</p>
+
+  <h2>Automatically</h2>
+  <p>Release names already say it: <code>Aliens.1986.Special.Edition.1080p.BluRay.x264.mkv</code>. PathRenamer reads that and builds the folder and the name:</p>
+<pre><code>Aliens (1986) {edition-Special Edition}\
+  Aliens (1986) {edition-Special Edition} 1080p H.264.mkv</code></pre>
+  <p>It knows Director's Cut, Extended, Theatrical, Final Cut, Ultimate, Unrated, IMAX, Criterion, anniversary editions and more. The check of your library doesn't take two editions for copies either.</p>
+
+  <div class="callout">
+    <p><strong>PathRenamer is free.</strong> Drop your films on the window, check the new names, and rename.</p>
+    <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
+  </div>
+
+  <h2>Sources</h2>
+  <p class="small"><a href="https://support.plex.tv/articles/multiple-editions/">Plex: Multiple Editions</a>; <a href="https://support.plex.tv/articles/200381043-multi-version-movies/">Plex: Multi-Version Movies</a>.</p>
+</article>
