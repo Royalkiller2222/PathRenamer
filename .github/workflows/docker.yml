@@ -36,6 +36,7 @@ jobs:
           test -f "t/data/media/movies/Heat (1995)/Heat (1995) 1080p H.264.mkv"
           test "$(stat -c %h 't/data/downloads/Heat.1995.1080p.BluRay.x264.mkv')" = 2
           test "$(stat -c %u t/config/config.json)" = 1000
+          run check | grep -F "Checked 0 show(s) and 1 movie(s)"
           run history
           run undo
           test ! -e "t/data/media/movies/Heat (1995)"

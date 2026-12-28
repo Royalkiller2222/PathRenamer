@@ -50,9 +50,13 @@ class BackgroundJobs(QObject):
 class WrapDelegate(QStyledItemDelegate):
     """Rows tall enough for every wrapped line plus the cell padding, so the
     last line is never cut to "…"."""
+    def room(self, index):
+        """The width for the text: the column without padding and margins."""
+        return self.parent().columnWidth(index.column()) - 34
+
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)
-        width = self.parent().columnWidth(index.column()) - 34      # minus padding and margins
+        width = self.room(index)
         text = index.data() or ""
         if width > 20 and text:
             fm = option.fontMetrics

@@ -39,6 +39,7 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Episodes without numbers, or with wrong ones, are found by their episode title
 - Files whose name says nothing (`3f2a9c7e5b1d.mkv`) can be found by their fingerprint, when someone made subtitles for that exact file
 - Download missing subtitles from OpenSubtitles.com
+- Check your library: which episodes are missing, what you have twice, what can't be recognized, and what airs next
 - Test your subtitles: a built-in player shows the video with them, tells you whether they fit, and fixes them when they come too early or too late
 - Resolution and codecs read from the video when the name doesn't say
 - Move, copy or hard-link files (hard links keep torrents seeding)
@@ -47,6 +48,18 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Updates itself: when a new version is out, one click installs it
 - Six window styles: Classic (with Dark, Emerald, Midnight, Light or your own Custom theme), Marquee, Departures, Ink, Mixtape and Dusk
 - Presets, and a Modern or Simple layout
+
+## Check your library
+
+**Check Library** (or **Tools → Check My Library…**) goes through your TV, movie and anime folders and lists:
+
+- **Missing episodes**, by show and season. Episodes that haven't aired yet don't count, and you can hide shows and seasons you don't want.
+- **Twice**: episodes and movies you have more than once, with the best copy first. Move the others to the Recycle Bin if you like.
+- **Not recognized**: files and folders a media server will struggle with. Put them in the list to rename them, or say which show it is.
+- **No subtitles**: videos without subtitles next to them or inside them (tick the box for it).
+- **Coming up**: when the next episodes of your shows air.
+
+It only looks: nothing is renamed, moved or deleted unless you click a button for it. The first time takes about a second per show; after that it's quick. Copy the lists, or save them for Excel. Docker: `pathrenamer check`.
 
 ## Test your subtitles
 

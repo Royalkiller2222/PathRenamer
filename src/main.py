@@ -2652,6 +2652,7 @@ class MainWindow(QMainWindow):
         self._layout_name = None
         self._style_name = None
         self._look = None             # the style's drawings; None for the Classic style
+        self._checkup = None          # the Check My Library window, once it was opened
         self._low = False             # a style in a window too low for the details panel
         self._anims = {}              # running panel animations by kind
         self._replace_rows = {}       # rows being re-matched in place
@@ -2795,6 +2796,11 @@ class MainWindow(QMainWindow):
                                      "with one click")
         self.act_test_all.triggered.connect(lambda: self._test_all_subtitles())
         tm.addAction(self.act_test_all)
+        self.act_checkup = QAction("Check My Library…", self)
+        self.act_checkup.setShortcut(QKeySequence("Ctrl+L"))
+        self.act_checkup.setToolTip("Which episodes are missing, what you have twice, and what can't be recognized")
+        self.act_checkup.triggered.connect(lambda: self._open_checkup())
+        tm.addAction(self.act_checkup)
         act = QAction("Scan Media Server Now", self)
         act.triggered.connect(self._scan_server_now)
         tm.addAction(act)
@@ -2965,6 +2971,10 @@ class MainWindow(QMainWindow):
         self.details.test_subtitles.connect(lambda: self._test_subtitles())
         self.summary = QLabel(); self.summary.setObjectName("summary")
         self.lib_label = ElidedLabel(); self.lib_label.setObjectName("muted")
+        self.btn_checkup = QPushButton("Check Library")
+        self.btn_checkup.setToolTip("Which episodes are missing, what you have twice, and which files\n"
+                                    "PathRenamer can't recognize (Ctrl+L). It only looks.")
+        self.btn_checkup.clicked.connect(lambda: self._open_checkup())
         self.btn_presets = QPushButton("Presets ▾"); self.btn_presets.setObjectName("flat")
         self.btn_presets.setToolTip("Saved combinations of naming formats, library folders,\n"
                                     "data sources and how files are placed")
@@ -2987,6 +2997,7 @@ class MainWindow(QMainWindow):
             self.pbar, self.table, self.btn_remove, self.btn_undo, self.btn_rename, self.drop_zone,
             self.details, self.summary, self.lib_label, self.btn_change_lib, self.files_count,
             self.preview_count, self.preview_empty, self.btn_fix, self.btn_test, self.btn_presets, self.banner,
+            self.btn_checkup,
         ]
 
         # Keyboard shortcuts (all layouts)
@@ -3072,6 +3083,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1050, 680)
         root.setObjectName("classicRoot")
         for w, name in ((self.src, ""), (self.pbar, ""), (self.btn_sel_all, ""), (self.btn_test, ""),
+                        (self.btn_checkup, ""),
                         (self.btn_rem_files, ""), (self.btn_clear_files, "")):
             w.setObjectName(name)
         self.btn_sel_all.setText("Select All"); self.btn_rem_files.setText("Remove")
@@ -3116,7 +3128,7 @@ class MainWindow(QMainWindow):
         L.addWidget(self.table, 1)
 
         br = QHBoxLayout()
-        br.addWidget(self.btn_test); br.addStretch()
+        br.addWidget(self.btn_test); br.addWidget(self.btn_checkup); br.addStretch()
         br.addWidget(self.btn_remove)
         br.addWidget(self.btn_undo)
         self.btn_rename.setFixedWidth(160)
@@ -3125,7 +3137,7 @@ class MainWindow(QMainWindow):
         # leave them; show everything Classic uses
         for w in (self.src, self.btn_browse, self.combo, self.btn_preview, self.file_list,
                   self.btn_sel_all, self.btn_rem_files, self.btn_clear_files, self.table,
-                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_test):
+                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_test, self.btn_checkup):
             w.show()
 
     def _arrange_modern(self, root):
@@ -3152,7 +3164,8 @@ class MainWindow(QMainWindow):
         self.file_list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.file_list.setMinimumHeight(0)
         self.btn_rename.setMinimumWidth(150); self.btn_rename.setMaximumWidth(16777215)
-        self.btn_test.setObjectName("flat")
+        for b in (self.btn_test, self.btn_checkup):
+            b.setObjectName("flat")
 
         outer = QVBoxLayout(root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
 
@@ -3173,7 +3186,7 @@ class MainWindow(QMainWindow):
         r2.addWidget(self.match_combo); r2.addWidget(self.tvdb_edit)
         r2.addSpacing(10)
         r2.addWidget(self.lib_label, 1); r2.addWidget(self.btn_change_lib)
-        r2.addSpacing(6); r2.addWidget(self.btn_presets)
+        r2.addSpacing(6); r2.addWidget(self.btn_checkup); r2.addWidget(self.btn_presets)
         tl.addLayout(r2)
         outer.addWidget(top)
         outer.addWidget(self.pbar)
@@ -3190,6 +3203,7 @@ class MainWindow(QMainWindow):
         for b in (self.btn_sel_all, self.btn_rem_files, self.btn_clear_files):
             fh.addWidget(b)
         fl.addLayout(fh)
+        files.setMinimumWidth(max(290, fh.sizeHint().width() + 26))      # (a style's fonts can be wider)
         self._files_stack = QStackedWidget()
         self._files_stack.addWidget(self.drop_zone); self._files_stack.addWidget(self.file_list)
         fl.addWidget(self._files_stack, 1)
@@ -3226,7 +3240,8 @@ class MainWindow(QMainWindow):
         for w in (self.src, self.btn_browse, self.btn_preview, self.seg, self.match_combo,
                   self.lib_label, self.btn_change_lib, self.files_count, self.preview_count,
                   self.btn_sel_all, self.btn_rem_files, self.btn_clear_files, self.summary,
-                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_fix, self.btn_test, self.btn_presets):
+                  self.btn_remove, self.btn_undo, self.btn_rename, self.btn_fix, self.btn_test, self.btn_presets,
+                  self.btn_checkup):
             w.show()
         self._update_panel_orientation()
 
@@ -3419,6 +3434,8 @@ class MainWindow(QMainWindow):
             return
         self.watcher.stop()
         self._stop_checker()
+        if self._checkup is not None:
+            self._checkup.quit()
         self._closed = True
         self._update_timer.stop()
         if self.tray is not None:
@@ -3581,6 +3598,8 @@ class MainWindow(QMainWindow):
             self.cfg.get("show_detected", True),
             self.cfg.get("show_full_path", True),
         )
+        if self._checkup is not None:
+            self._checkup.refresh(self.cfg, looks.palette_for(self.cfg))
         if (self.cfg.get("layout", "modern"), self.cfg.get("style")) != (self._layout_name, self._style_name):
             self._apply_layout()
         else:
@@ -3640,6 +3659,8 @@ class MainWindow(QMainWindow):
         if look is not None:
             self.details.show_candidate(None)     # its hint in the style's colour
         self._update_details()
+        if self._checkup is not None:
+            self._checkup.refresh(self.cfg, pal)
 
     def _update_theme_menu(self):
         chosen = self._look.key if self._look is not None else "classic"
@@ -4681,13 +4702,13 @@ class MainWindow(QMainWindow):
         self._update_undo_buttons()
         return bool(dlg.saved)
 
-    def _test_all_subtitles(self):
-        """Free: tests the subtitles of every video in the preview or the file
-        list, or of a folder when both are empty."""
+    def _test_all_subtitles(self, files=None):
+        """Free: tests the subtitles of these files, or of every video in the
+        preview or the file list, or of a folder when both are empty."""
         if self._scanning:
             self.status.showMessage("Wait for the preview to finish first.")
             return
-        files = [c.source for c in self.table.get_cands()] or \
+        files = files or [c.source for c in self.table.get_cands()] or \
             [self.file_list.item(i).data(256) for i in range(self.file_list.count())]
         if not files:
             folder = QFileDialog.getExistingDirectory(self, "Choose a Folder with Videos",
@@ -4699,11 +4720,49 @@ class MainWindow(QMainWindow):
         player = self._player() if videos else None
         if player is None:
             return
-        dlg = player.TestAllDialog(videos, self.renamer, find_subtitle_siblings, self,
+        dlg = player.TestAllDialog(videos, self.renamer, find_subtitle_siblings,
+                                   self._checkup if self._checkup is not None and self._checkup.isActiveWindow() else self,
                                    looks.palette_for(self.cfg), self._open_player)
         dlg.exec()
         dlg.deleteLater()
         self._update_undo_buttons()
+
+    # ── the library check-up ─────────────────────────────────────────
+    def _open_checkup(self):
+        """Free: missing episodes, copies and unknown files of the library, in a
+        window next to this one."""
+        if self._checkup is None:
+            import checkup
+            self._checkup = checkup.CheckupWindow(
+                self.cfg, self, looks.palette_for(self.cfg), put_in_list=self._take_from_checkup,
+                choose=self._which_show, save=lambda: cfg_save(self.cfg), test_subtitles=self._test_all_subtitles)
+        else:
+            self._checkup.refresh(self.cfg, looks.palette_for(self.cfg))
+        self._checkup.show()
+        self._checkup.raise_()
+        self._checkup.activateWindow()
+
+    def _take_from_checkup(self, files, kind):
+        """Files from the check-up, to rename them or get subtitles for them."""
+        if self._scanning:
+            return
+        self._clear_file_list()
+        self.combo.setCurrentIndex(self.MEDIA_TYPES.index(kind))
+        self._add_files_to_list(files)
+        self.show_window()
+        self.status.showMessage(f"{len(files)} file(s) from your library. Click Preview to see their new names.")
+
+    def _which_show(self, found, engine):
+        """The user says which show a folder of the library is; it is remembered."""
+        dlg = MatchSelectorDialog(found.name, found.matches, self._checkup,
+                                  search=lambda text: engine.search_title(text, found.kind),
+                                  query=engine.guess(found.files[0], found.kind).title or found.name, files=found.files,
+                                  kind=found.kind)
+        if not dlg.exec() or not dlg.selected_match:
+            return False
+        m = dlg.selected_match
+        engine.remember(found.files[0], found.kind, m.get("title") or m.get("show"), (m["src"], m["id"]))
+        return True
 
     def _fix_downloaded(self, subtitles):
         """Subtitles from the internet are often made for another version of

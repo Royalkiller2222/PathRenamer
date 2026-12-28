@@ -271,3 +271,29 @@ def test_tvdb_answers_become_titles(monkeypatch):
 
 def client_url(path):
     return core.TVDBClient.BASE + path
+
+
+# ── the show's number in the name ──
+def test_the_number_in_the_name_says_which_show():
+    shows = [dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+             dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22, "imdb": "tt0000022"})]
+    e = engine(*shows)
+    for name in ("Galaxy Patrol {tvdb-22}/S01E02.mkv", "Galaxy Patrol [tvdbid-22]/Season 01/Galaxy Patrol S01E02.mkv",
+                 "Sternenpatrouille {imdb-tt0000022}/Season 01/S01E02.mkv"):
+        c = match(e, name)
+        assert (c.year, c.reason.split(",")[0]) == ("2004", "The name has its database number") and sure(c)
+    assert not sure(match(engine(*shows), "Galaxy Patrol/S01E02.mkv"))       # without it, two shows fit
+    assert "{tvdb-22}/S01E02" not in str(e.tvmaze.searches)
+
+
+def test_a_wrong_number_does_not_beat_the_title_and_the_year():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+               dict(id=2, name="Harbor Lights", year=2004, episodes=TEN, externals={"thetvdb": 22}))
+    assert match(e, "Harbor Lights (2004) {tvdb-11}/Season 01/Harbor Lights S01E02.mkv").title == "Harbor Lights"
+
+
+def test_files_with_different_numbers_are_different_shows():
+    e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+               dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22}))
+    files = [Path("a/Galaxy Patrol {tvdb-11}/S01E01.mkv"), Path("b/Galaxy Patrol {tvdb-22}/S01E01.mkv")]
+    assert len(e.plan(files, "tv")) == 2 and [e.match(f, "tv").year for f in files] == ["1978", "2004"]

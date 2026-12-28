@@ -150,6 +150,9 @@ DEFAULTS = {
     "animations": True,            # modern: smooth panel animations
     "files_ratio": 0.3,            # modern: share of the window for the file list
     "player_volume": 80,           # of the Test Subtitles window
+    "checkup_subtitles": False,    # Check My Library: also look for videos without subtitles
+    "checkup_whole_seasons": True, # ... and list seasons of which nothing is there
+    "checkup_hidden": [],          # ... but not these shows ("tvmaze:82") and seasons ("tvmaze:82:4")
     "rename_action": "move",       # "move" | "copy" | "hardlink" (keeps torrents seeding)
     "read_media_info": True,       # fill {res} {vc} {c} {ach} from the video when the name lacks them
     "presets": {},                 # name -> saved settings (PRESET_KEYS)
@@ -875,11 +878,19 @@ class TMDBClient:
         self.key = key
         self.s = requests.Session()
         self.s.params = {"api_key": key, "language": "en-US"}
+        self._cache = {}
     def _get(self, ep, **p):
+        question = (ep, tuple(sorted((k, str(v)) for k, v in p.items())))
+        if question in self._cache:
+            return self._cache[question]
         try:
             r = self.s.get(f"{self.BASE}{ep}", params=p, timeout=10)
-            r.raise_for_status(); return r.json()
-        except Exception: return None
+            r.raise_for_status()
+            data = r.json()
+        except Exception:
+            return None
+        self._cache[question] = data
+        return data
     name = "tmdb"
     @staticmethod
     def _as_title(kind, r):
@@ -908,6 +919,8 @@ class TMDBClient:
         full = self.title_by_id(t.ids["tmdb"], t.kind) if t.ids.get("tmdb") and t.kind == "movie" else None
         if full:
             t.merge(full)
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["tmdb"], kind) if ids.get("tmdb") else None
     def aliases(self, t):
         d = self._get(f"/{t.kind}/{t.ids['tmdb']}/alternative_titles") if t.ids.get("tmdb") else None
         return [x.get("title") for x in (d or {}).get("titles") or (d or {}).get("results") or []]
@@ -963,6 +976,8 @@ class CinemetaClient:
     def title_by_id(self, imdb_id, kind):
         m = self._meta(imdb_id, kind)
         return self._as_title(kind, m) if m.get("name") else None
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["imdb"], kind) if ids.get("imdb") else None
     def complete(self, t):
         full = self.title_by_id(t.ids["imdb"], t.kind) if t.ids.get("imdb") else None
         if full:
@@ -1036,6 +1051,16 @@ class TVMazeClient:
     def title_by_id(self, show_id, kind="tv"):
         d = self._get(f"/shows/{show_id}")
         return self._as_title(d) if d else None
+    def by_number(self, kind, ids):
+        """The show with one of these numbers in a database (TVMaze knows IMDb's and TheTVDB's)."""
+        if kind != "tv":
+            return None
+        if ids.get("tvmaze"):
+            return self.title_by_id(ids["tvmaze"])
+        for param, k in (("imdb", "imdb"), ("thetvdb", "tvdb")):
+            d = self._get("/lookup/shows", **{param: ids[k]}) if ids.get(k) else None
+            if d:
+                return self._as_title(d)
     def aliases(self, t):
         d = self._get(f"/shows/{t.ids['tvmaze']}/akas") if t.ids.get("tvmaze") else None
         return [x.get("name") for x in d or []]
@@ -1043,17 +1068,12 @@ class TVMazeClient:
         if t.kind != "tv":
             return None
         if not t.ids.get("tvmaze"):
-            # Found in another database: the same show here, by its id
-            for param, k in (("imdb", "imdb"), ("thetvdb", "tvdb")):
-                d = self._get("/lookup/shows", **{param: t.ids[k]}) if t.ids.get(k) else None
-                if d:
-                    here = self._as_title(d)
-                    t.names.append(t.name)
-                    t.name = here.name
-                    t.merge(here)
-                    break
-            else:
+            here = self.by_number("tv", t.ids)      # found in another database: the same show here
+            if here is None:
                 return None
+            t.names.append(t.name)
+            t.name = here.name
+            t.merge(here)
         return self.get_episodes(t.ids["tvmaze"])
 
     def get_episodes(self, show_id):
@@ -1201,6 +1221,8 @@ class TVDBClient:
     def title_by_id(self, series_id, kind="tv"):
         x = (self._get(f"/series/{series_id}") or {}).get("data")
         return Title("tv", x.get("name") or "", str(x.get("year") or ""), ids={"tvdb": series_id}) if x else None
+    def by_number(self, kind, ids):
+        return self.title_by_id(ids["tvdb"]) if kind == "tv" and ids.get("tvdb") else None
     def episode_list(self, t):
         return self.get_episodes(t.ids["tvdb"]) if t.ids.get("tvdb") else None
     def search_series(self, title, year=None):
@@ -1615,7 +1637,8 @@ class MatchEngine:
         """The same text for every file of one show (or movie)."""
         g = self.guess(path, media_type)
         bare, country = split_country(g.title)
-        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}"
+        number = next((f"|{db}{g.ids[db]}" for db in ("tvdb", "imdb", "tmdb", "tvmaze", "anidb") if g.ids.get(db)), "")
+        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}{number}"
 
     def plan(self, files, media_type):
         """Files of the same show (or movie) are matched together: ten
@@ -1632,21 +1655,26 @@ class MatchEngine:
         return FileClue(guess.season, list(guess.episodes), guess.date, guess,
                         self.cfg.get("episode_match") == "title")
 
+    def clues(self, group, media_type):
+        """Everything the names of these files (all of one show or movie) say about it."""
+        guesses = [self.guess(f, media_type) for f in group]
+        names = [t for t, _ in Counter(t for g in guesses for t in g.titles or [g.title] if t).most_common()]
+        first = guesses[0].titles or [guesses[0].title]
+        clues = Clues(media_type, list(dict.fromkeys([*first, *names]))[:4], guesses[0].year,
+                      [self._clue(f, g) for f, g in zip(group, guesses)],
+                      release=any(set(g.raw or {}) & {"screen_size", "source", "video_codec", "audio_codec",
+                                                      "release_group", "edition"} for g in guesses),
+                      ids={db: n for g in reversed(guesses) for db, n in g.ids.items()})
+        for f, c in list(zip(group, clues.files))[:3]:
+            c.minutes = getattr(self.media_info(f), "minutes", 0) or 0
+        return clues
+
     def result(self, path, media_type):
         """(matching.Result, this file's place in its group)."""
         group = self._groups.get((str(path), media_type)) or [path]
         key = (media_type, tuple(map(str, group)))
         if key not in self._results:
-            guesses = [self.guess(f, media_type) for f in group]
-            names = [t for t, _ in Counter(t for g in guesses for t in g.titles or [g.title] if t).most_common()]
-            first = guesses[0].titles or [guesses[0].title]
-            clues = Clues(media_type, list(dict.fromkeys([*first, *names]))[:4], guesses[0].year,
-                          [self._clue(f, g) for f, g in zip(group, guesses)],
-                          release=any(set(g.raw or {}) & {"screen_size", "source", "video_codec", "audio_codec",
-                                                          "release_group", "edition"} for g in guesses))
-            for f, c in list(zip(group, clues.files))[:3]:
-                c.minutes = getattr(self.media_info(f), "minutes", 0) or 0
-            r = self._results[key] = self.matcher.match(clues)
+            r = self._results[key] = self.matcher.match(self.clues(group, media_type))
             for x in r.ranked[:3]:
                 log.debug(f"  {x.title.name} ({x.title.year}): {x.chance:.0%}, "
                           + ", ".join(f"{t} {w:+.1f}" for w, t in x.why))

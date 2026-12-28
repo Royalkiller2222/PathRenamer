@@ -16,6 +16,17 @@
   one undo.
 - Subtitles PathRenamer downloads are checked in the background and moved when
   they clearly don't fit the video. Settings → Subtitles turns this off.
+- **Check My Library** (Check Library above the preview, Tools, Ctrl+L): goes
+  through the TV, movie and anime folders and lists missing episodes, episodes and
+  movies that are there twice, files that can't be recognized, videos without
+  subtitles, and when the next episodes air. It only looks. From there, files can
+  be put in the list to rename them, copies moved to the Recycle Bin, unknown shows
+  named, shows and seasons hidden, and the lists copied or saved for Excel.
+  Command line and Docker: `pathrenamer check`.
+- Names with a show's or movie's number in a database (`{tvdb-73244}`,
+  `[tmdbid-438631]`, `{imdb-tt1160419}`, as Sonarr, Radarr, Plex and Jellyfin
+  write them) are matched by it. Before, the number was read as part of the title.
+- "Season 2024" folders (daily shows) are read as season folders.
 - Right-click in the file list: Test Subtitles, Show in Folder, Remove.
 - Fixed: closing the video window, or jumping around in a video, could freeze
   PathRenamer.
