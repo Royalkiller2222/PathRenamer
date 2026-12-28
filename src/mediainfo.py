@@ -449,15 +449,29 @@ def _mp4_language(moov, start, end):
     return text if text.isalpha() and text != "und" else ""
 
 
+def _mp4_chapters(moov):
+    """The numbers of the tracks that only hold the names of chapters."""
+    out = set()
+    for kind, s, e in _boxes(moov):
+        chap = _find(moov, s, e, b"tref", b"chap") if kind == b"trak" else None
+        if chap:
+            out.update(struct.unpack_from(f">{(chap[1] - chap[0]) // 4}I", moov, chap[0]))
+    return out
+
+
 def _mp4_moov(moov: bytes):
     info = MediaInfo()
     have_video = have_audio = False
+    chapters = _mp4_chapters(moov)
     for kind, s, e in _boxes(moov):
         if kind == b"mvhd" and e - s >= 20:
             wide = moov[s] == 1 and e - s >= 32
             scale, length = struct.unpack_from(">IQ" if wide else ">II", moov, s + (20 if wide else 12))
             info.minutes = length / scale / 60 if scale else 0
         if kind != b"trak":
+            continue
+        tkhd = _find(moov, s, e, b"tkhd")
+        if tkhd and struct.unpack_from(">I", moov, tkhd[0] + (20 if moov[tkhd[0]] == 1 else 12))[0] in chapters:
             continue
         hdlr = _find(moov, s, e, b"mdia", b"hdlr")
         handler = moov[hdlr[0] + 8:hdlr[0] + 12] if hdlr else b""
@@ -470,7 +484,6 @@ def _mp4_moov(moov: bytes):
         fmt, es, ee = entry
         if handler in (b"sbtl", b"subt", b"text", b"clcp", b"subp"):       # (all but one are usually turned off)
             info.subtitles.append(SubtitleTrack(_mp4_language(moov, s, e), pictures=fmt == b"mp4s"))
-        tkhd = _find(moov, s, e, b"tkhd")
         if tkhd and not moov[tkhd[0] + 3] & 1:       # track disabled
             continue
         if handler == b"vide" and not have_video:

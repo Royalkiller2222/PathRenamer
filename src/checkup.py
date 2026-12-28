@@ -106,8 +106,9 @@ class CheckupWindow(QDialog):
     def __init__(self, cfg, parent=None, colors=None, engine=None, put_in_list=None, choose=None, save=None,
                  test_subtitles=None):
         """engine(): a new MatchEngine for a check-up. put_in_list(files, kind),
-        choose(found, engine) -> True when the user said which show it is,
-        test_subtitles(files) and save() (the settings) are the main window's."""
+        choose(found, engine) -> (title, (database, number)) when the user says
+        which show it is, test_subtitles(files) and save() (the settings) are
+        the main window's."""
         super().__init__(parent)
         self.cfg, self.colors = cfg, colors or THEMES["dark"]
         self._engine = engine or (lambda: library.library_engine(self.cfg))
@@ -545,7 +546,8 @@ class CheckupWindow(QDialog):
     def _choose(self):
         """The user says which show a folder is; then its episodes are looked at."""
         found, check = self._rows()[0][0], self.check
-        if not self.choose(found, check.engine):
+        chosen = self.choose(found, check.engine)
+        if not chosen:
             return
 
         def done(again, error):
@@ -560,7 +562,7 @@ class CheckupWindow(QDialog):
         self._looking = True
         self.status.setText(f"Looking up {found.name}…")
         self._update_buttons()
-        self.jobs.run(lambda: check.again(found), done)
+        self.jobs.run(lambda: check.again(found, chosen), done)
 
     def _to_bin(self):
         """Only the copies the user chose, and only into the Recycle Bin."""

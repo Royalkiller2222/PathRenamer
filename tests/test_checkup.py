@@ -253,8 +253,7 @@ def test_naming_a_show_after_stopping(window, main, qapp, monkeypatch):
 
     def pick(found, engine):
         m = {"title": "Harbor Lights", "src": "tvmaze", "id": 1}
-        engine.remember(found.files[0], found.kind, m["title"], (m["src"], m["id"]))
-        return True
+        return m["title"], (m["src"], m["id"])
     d.choose = pick
     choose(d, 2, "Something Else")
     d.btn_choose.click()

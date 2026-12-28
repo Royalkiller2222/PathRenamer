@@ -44,6 +44,8 @@ def test_reads_the_length(name):
     ("subtitles_inside.mkv", [("eng", "", False, False), ("ger", "Signs", True, False)]),
     ("subtitles_inside.mp4", [("eng", "", False, False), ("ger", "", False, False)]),
     ("h264_ac3_51.mkv", []), ("h264_aac_51.mp4", []),
+    ("chapters.mp4", []),                                # the names of chapters are a text track too
+    ("chapters_and_subtitles.mp4", [("eng", "", False, False)]),
 ])
 def test_subtitles_inside_the_video(name, tracks):
     found = read_media_info(SAMPLES / name).subtitles

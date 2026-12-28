@@ -4078,7 +4078,9 @@ class MainWindow(QMainWindow):
     def _undo(self):
         if not self.renamer.can_undo():
             return
+        waiting = self._stop_checker()
         result = self.renamer.undo_last()
+        self._go_on_checking(waiting)
         self._report_undo(result)
 
     def _report_undo(self, result):
@@ -4094,8 +4096,10 @@ class MainWindow(QMainWindow):
         self._update_undo_buttons()
 
     def _show_history(self):
+        waiting = self._stop_checker()
         dlg = HistoryDialog(self.renamer, self)
         dlg.exec()
+        self._go_on_checking(waiting)
         if dlg.undo_results:
             self._report_undo(dlg.undo_results[-1])
         self._update_undo_buttons()
@@ -4750,10 +4754,11 @@ class MainWindow(QMainWindow):
                                   query=engine.guess(found.files[0], found.kind).title or found.name, files=found.files,
                                   kind=found.kind)
         if not dlg.exec() or not dlg.selected_match:
-            return False
+            return None
         m = dlg.selected_match
-        engine.remember(found.files[0], found.kind, m.get("title") or m.get("show"), (m["src"], m["id"]))
-        return True
+        chosen = m.get("title") or m.get("show"), (m["src"], m["id"])
+        engine.remember(found.files[0], found.kind, *chosen)
+        return chosen
 
     def _fix_downloaded(self, subtitles):
         """Subtitles from the internet are often made for another version of
@@ -4796,6 +4801,10 @@ class MainWindow(QMainWindow):
         self._checker.tested.connect(tested)
         self._checker.finished.connect(finished)
         self._checker.start()
+
+    def _go_on_checking(self, waiting):
+        """After an undo: test the rest of the downloaded subtitles that are still there."""
+        self._start_checker([(v, [s for s in subs if s.exists()]) for v, subs in waiting if v.exists()])
 
     def _stop_checker(self):
         """Stop testing downloaded subtitles (it keeps the video open); what was left to do."""

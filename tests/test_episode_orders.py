@@ -67,6 +67,14 @@ def test_absolute_order_counts_across_seasons(tmp_path):
     assert cand.dest_rel == "Firefly (2002)/Season 01/Firefly S01E04 - Next Season.mkv"      # specials don't count
 
 
+def test_absolute_order_leaves_specials_alone(tmp_path):
+    """A special called S01E01 would look like a copy of the first episode."""
+    cand = _name(tmp_path, "Firefly.S00E01.mkv", "absolute")
+    assert cand.dest_rel == "Firefly (2002)/Season 00/Firefly S00E01 - A Special.mkv"
+    cand = _name(tmp_path, "Firefly.S03E02.mkv", "absolute")        # not in any list
+    assert "/Season 03/Firefly S03E02" in cand.dest_rel and cand.confidence < 0.85
+
+
 def test_long_shows_get_numbers_that_sort(tmp_path):
     maze = fake_maze(dict(id=9, name="Endless Voyage", year=1999, genres=["Anime"],
                           episodes=[(s, n, f"Part {s}.{n}") for s in range(1, 6) for n in range(1, 31)]))
@@ -75,6 +83,7 @@ def test_long_shows_get_numbers_that_sort(tmp_path):
     later = engine.match(tmp_path / "[Group] Endless Voyage - 63 [1080p].mkv", "anime").dest_rel
     assert [Path(p).name for p in (first, later)] == ["Endless Voyage S01E007 - Part 1.7.mkv",
                                                       "Endless Voyage S01E063 - Part 3.3.mkv"]
+    assert "/Season 00/Endless Voyage S00E01 " in engine.match(tmp_path / "Endless Voyage S00E01.mkv", "anime").dest_rel
     # ... and are understood again
     again = engine.match(tmp_path / "Endless Voyage (1999)" / "Season 01" / Path(later).name, "anime")
     assert (again.season, again.episodes, again.dest_rel) == (3, [3], later)

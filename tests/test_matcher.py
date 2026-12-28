@@ -346,3 +346,13 @@ def test_the_lists_of_anime_are_read_again(monkeypatch, tmp_path):
     assert a._find("Harbor Lights") == []
     now[0] += 86401
     assert a._find("Harbor Lights") == [2]
+
+
+def test_two_windows_remember_choices_side_by_side(tmp_path):
+    """Check My Library stays open next to the main window, with an engine of its own."""
+    first, second = core.Choices(tmp_path / "choices.json"), core.Choices(tmp_path / "choices.json")
+    first.remember("tv", "Show A", None, "Show A (US)", ("tvmaze", 1))
+    second.remember("tv", "Show B", None, "Show B", ("tvmaze", 2))
+    kept = core.Choices(tmp_path / "choices.json")
+    assert kept.get("tv", "Show A", None) == ("Show A (US)", ("tvmaze", 1))
+    assert kept.get("tv", "Show B", None) == ("Show B", ("tvmaze", 2))

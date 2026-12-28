@@ -118,6 +118,14 @@ def test_numbers_that_run_on_across_seasons(tmp_path):
     assert missing_lines(f, titles=False) == ["Episodes: 4, 5, 8, 10"] and f.tag(1, 8) == "episode 8"
 
 
+def test_specials_next_to_numbers_that_run_on(tmp_path):
+    """One special must not make the rest look like a very long first season."""
+    season(tmp_path, "Harbor Lights", 1, range(1, 14))
+    make_files(tmp_path, "Harbor Lights/Specials/Harbor Lights S00E01.mkv")
+    _, (f,) = check([("tv", tmp_path)], HARBOR)
+    assert f.absolute and (f.there, f.total) == (13, 13) and not f.seasons and not f.unknown
+
+
 def test_the_order_the_library_is_named_in(tmp_path):
     """DVD order: the names have the DVD's numbers, and so has the list."""
     show = dict(HARBOR, episodes=episodes(4))
@@ -199,6 +207,36 @@ def test_two_shows_in_one_folder(tmp_path):
     assert sorted(f.name for f in found) == ["Galaxy Patrol", "Harbor Lights"]
 
 
+def test_loose_files_of_two_shows_with_one_name(tmp_path):
+    """Taken for one show, the first episode would be offered as a copy to delete."""
+    old = dict(id=11, name="Doctor Whom", year=1963, episodes=episodes(4, year=1962))
+    new = dict(id=12, name="Doctor Whom", year=2005, episodes=episodes(4, year=2004))
+    make_files(tmp_path, "Doctor.Whom.1963.S01E01.mkv", "Doctor.Whom.1963.S01E02.mkv", "Doctor.Whom.2005.S01E01.mkv",
+               "Doctor.Whom.2005.S01E03.mkv")
+    _, found = check([("tv", tmp_path)], old, new)
+    assert sorted((f.title, f.there, len(f.twice)) for f in found) == [("Doctor Whom (1963)", 2, 0),
+                                                                       ("Doctor Whom (2005)", 2, 0)]
+
+
+def test_a_name_without_a_title_can_be_given_one(tmp_path):
+    make_files(tmp_path / "TV Shows", "S01E05.mkv")
+    c, (f,) = check([("tv", tmp_path / "TV Shows")], HARBOR)
+    assert f.unknown[0][1] == "No title in the names"
+    again, = c.again(f, ("Harbor Lights", ("tvmaze", 1)))
+    assert (again.name, again.there) == ("Harbor Lights", 1)
+
+
+def test_without_a_connection_nothing_counts_as_complete(tmp_path):
+    files = season(tmp_path, "Harbor Lights", 1, (1, 2))
+    maze = fake_maze(HARBOR)
+    engine = core.MatchEngine(dict(core.DEFAULTS), tvmaze=maze)
+    engine.remember(files[0], "tv", "Harbor Lights", ("tvmaze", 1))
+    maze._get = lambda ep, **p: None
+    _, (f,) = check([("tv", tmp_path)], engine=engine)
+    assert f.total == 0 and f.unknown == [
+        (tmp_path / "Harbor Lights", "Harbor Lights: the list of its episodes couldn't be loaded")]
+
+
 def test_a_file_the_show_does_not_have(tmp_path):
     season(tmp_path, "Galaxy Patrol", 1, (1, 2, 3, 4, 5, 9))
     make_files(tmp_path / "Galaxy Patrol", "Galaxy Patrol - behind the camera.mkv", "Extras/Making of.mkv")
@@ -219,6 +257,14 @@ def test_the_best_copy_comes_first(tmp_path):
     c.write_bytes(b"x" * 100)
     _, (f,) = check([("tv", tmp_path)], PATROL)
     assert [(x.name, x.files) for x in f.twice] == [("Galaxy Patrol S01E03", [b, a, c])]
+
+
+def test_two_copies_that_both_come_in_parts(tmp_path):
+    parts = ["Old Film (1939) - cd1.avi", "Old Film (1939) - cd2.avi"]
+    make_files(tmp_path / "a", *parts)
+    make_files(tmp_path / "b", *parts)
+    _, (f,) = check([("movie", tmp_path)])
+    assert [p.relative_to(tmp_path).as_posix() for p in f.twice[0].files] == [f"a/{parts[0]}", f"b/{parts[0]}"]
 
 
 def test_two_halves_of_one_video_are_no_copies(tmp_path):
@@ -259,6 +305,22 @@ def test_videos_without_subtitles(tmp_path, monkeypatch):
     engine.media_info = lambda p: MediaInfo(subtitles=inside.get(p.name, []))
     _, found = check([("movie", tmp_path)], engine=engine, languages=["eng"])
     assert sorted(f.name for f in found if f.silent) == ["Forced Only", "None", "Other Language"]
+
+
+def test_subtitles_in_a_folder_of_their_own_count(tmp_path):
+    make_files(tmp_path, "One (2001)/One (2001).mkv", "One (2001)/Subs/English.srt", "Two (2002)/Two (2002).mkv",
+               "Two (2002)/Subs/German.srt")
+    _, found = check([("movie", tmp_path)], languages=["eng"])
+    assert [f.name for f in found if f.silent] == ["Two"]
+
+
+def test_subtitles_inside_count_whatever_the_names_use(tmp_path):
+    """The setting is about names: "Read quality and codecs from the video"."""
+    (tmp_path / "Inside (2001)").mkdir()
+    shutil.copy(SAMPLES / "subtitles_inside.mkv", tmp_path / "Inside (2001)" / "Inside (2001).mkv")
+    engine = library.library_engine(dict(core.DEFAULTS, read_media_info=False))
+    _, found = check([("movie", tmp_path)], engine=engine, languages=["eng"])
+    assert not found
 
 
 # ── folders and stopping ─────────────────────────────────────────────────────

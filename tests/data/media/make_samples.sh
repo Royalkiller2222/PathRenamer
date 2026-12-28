@@ -42,4 +42,15 @@ inside() {  # inside <name> <subtitle codec>
 }
 inside subtitles_inside.mkv srt
 inside subtitles_inside.mp4 mov_text
+
+# Two chapters, whose names are a text track that isn't a subtitle; and the same with English subtitles
+printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=One\n' > "$SRT/chapters.txt"
+printf '[CHAPTER]\nTIMEBASE=1/1000\nSTART=500\nEND=1000\ntitle=Two\n' >> "$SRT/chapters.txt"
+chapters() {  # chapters <name> <what to put in besides the picture> ...
+    out=$1; shift
+    ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=black:s=64x36:r=5" -i "$SRT/chapters.txt" -i "$SRT/en.srt" \
+        -map 0:v "$@" -map_chapters 1 -t 1 -fflags +bitexact $X264 "$out"
+}
+chapters chapters.mp4
+chapters chapters_and_subtitles.mp4 -map 2 -c:s mov_text -metadata:s:s:0 language=eng
 rm -r "$SRT"

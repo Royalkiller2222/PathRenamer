@@ -19,10 +19,11 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from automation import languages_present
-from core import CACHE_DIR, SUB_EXT, SURE, _same_show, detect_edition, extra_kind, make_engine, scan_folder
+from core import (CACHE_DIR, SUB_EXT, SURE, _same_show, detect_edition, extra_kind, find_subtitle_siblings, make_engine,
+                  scan_folder)
 from matching import FileClue, find_episode, key as title_key
 from parser import is_seasonish_folder, parse_sxxeyy
-from scanner import LANGUAGE_WORDS
+from scanner import LANGUAGE_WORDS, detect_subtitle_language
 
 log = logging.getLogger("PathRenamer")
 
@@ -206,7 +207,7 @@ def _politely(seconds):
 
 def library_engine(cfg, anidb=None):
     """A MatchEngine that remembers answers between check-ups."""
-    engine = make_engine(cfg, anidb)
+    engine = make_engine(dict(cfg, read_media_info=True), anidb)       # (that setting is about names)
     engine.fingerprints = None                 # names only: thousands of files would be asked about
     for client in engine.sources:
         if hasattr(client, "_cache"):
@@ -235,6 +236,7 @@ class LibraryCheck:
         self.shows, self.movies = 0, 0         # looked at so far
         self.unreachable = []                  # folders that aren't there
         self.stopped = False
+        self._chosen = None                    # (title, (database, number)): what the user says these files are
         self._known = {}                       # a show's id -> (its folder, [(file, FileClue, Part)])
 
     def use(self, engine):
@@ -287,7 +289,9 @@ class LibraryCheck:
                 name, clue = re.sub(r"[\W_]+", "", f.stem[:tag[2]].lower()), FileClue(tag[0], tag[1])
             else:
                 g = self.engine.guess(f, kind)
-                name, clue = title_key(g.title), FileClue(g.season, g.episodes, g.date, g)
+                clue = FileClue(g.season, g.episodes, g.date, g)
+                # Loose files: "Doctor Who (1963)" and "Doctor Who (2005)" are two shows
+                name = title_key(g.title) if folder != root else self.engine.group_key(f, kind)
             group = next((g for g in groups if g[0] == name or (folder != root and (
                 not name or not g[0] or _same_show(g[0], name)))), None)
             if group is None:
@@ -325,7 +329,7 @@ class LibraryCheck:
         step = max(1, len(group) // SAMPLE)
         files = [f for f, _ in group[::step]][:SAMPLE]
         guess = self.engine.guess(files[0], kind)
-        known = self.engine.choices.get(kind, guess.title, guess.year)
+        known = self._chosen or self.engine.choices.get(kind, guess.title, guess.year)
         if known:
             title = self.engine._title(known[1], kind, known[0])
             if title is not None:
@@ -363,6 +367,8 @@ class LibraryCheck:
         # Databases number some shows differently: the one that fits the library's names counts
         best = max(range(len(lists)), key=lambda i: (sum(1 for p in placed[i] if p), -i))
         episodes, out.absolute = lists[best]
+        if not episodes:
+            out.unknown.append((folder, f"{title.name}: the list of its episodes couldn't be loaded"))
         there = defaultdict(list)
         for i, (f, clue, _) in enumerate(group):
             for spot in placed[best][i]:
@@ -382,6 +388,7 @@ class LibraryCheck:
     def _absolute(group, episodes):
         """The list counted 1, 2, 3 … when the library's names count like that
         ("One Piece - 1015"), else None."""
+        group = [g for g in group if g[1].season != 0]             # specials keep their own numbers
         numbers = [n for _, clue, _ in group for n in clue.episodes]
         if not numbers or any(clue.season not in (None, 1) or clue.date or (part and part.season not in (None, 1))
                               for _, clue, part in group):
@@ -475,16 +482,17 @@ class LibraryCheck:
         one video ("… - cd1", "… - cd2")."""
         halves = defaultdict(list)
         for f in dict.fromkeys(files):
-            halves[_PART.sub("", f.stem).lower() if _PART.search(f.stem) else str(f)].append(f)
+            halves[(f.parent, _PART.sub("", f.stem).lower()) if _PART.search(f.stem) else f].append(f)
         whole = [sorted(h)[0] for h in halves.values()]
         return sorted(whole, key=lambda f: (-self.quality(f)[0], -self.quality(f)[1], str(f))) if len(whole) > 1 else whole
 
-    def again(self, found):
-        """Look at one show again, after the user said which one it is."""
+    def again(self, found, chosen=None):
+        """Look at one show again, after the user said which one it is:
+        chosen = (title, (database, number))."""
         for old in [k for k, (_, files) in self._known.items() if {f for f, _, _ in files} & set(found.files)]:
             del self._known[old]
         look = copy.copy(self)                 # this one may have been stopped, and has counted the show already
-        look.stopped = False
+        look.stopped, look._chosen = False, chosen
         folder = found.folder or found.files[0].parent
         return list(look._shows(found.kind, None if found.folder else folder, folder, found.files))
 
@@ -544,6 +552,9 @@ class LibraryCheck:
             if self.stopped:
                 break
             if f.suffix.lower() in SUB_EXT or languages_present(f) & self.languages:
+                continue
+            folder = (detect_subtitle_language(s, f.stem) for s in find_subtitle_siblings(f))       # (Subs, too)
+            if any(language in self.languages and "forced" not in flags for language, flags in folder):
                 continue
             tracks = getattr(self.engine.media_info(f), "subtitles", [])
             inside = {LANGUAGE_WORDS.get(re.split(r"[-_]", t.language.lower())[0], "") for t in tracks if not t.forced}

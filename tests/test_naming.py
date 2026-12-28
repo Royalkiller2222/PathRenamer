@@ -32,11 +32,10 @@ def test_date_based_episode(main):
 
 
 def test_absolute_numbering_with_multi_episode(main):
-    rel = main.fmt_tv("One Piece", 21, 1071, "Title", ".mkv", TV, episode_type="absolute",
-                      episodes=[1071, 1072])
+    rel = main.fmt_tv("One Piece", 1, 1071, "Title", ".mkv", TV, episodes=[1071, 1072])
     assert rel == "One Piece/Season 01/One Piece S01E1071-E1072 - Title.mkv"          # one long season 1
     fansub = "{show}/{show} - {abs00} - {title}"
-    assert main.fmt_tv("One Piece", 1, 63, "Title", ".mkv", fansub, episode_type="absolute", digits=4) == \
+    assert main.fmt_tv("One Piece", 1, 63, "Title", ".mkv", fansub, digits=4) == \
         "One Piece/One Piece - 0063 - Title.mkv"
 
 

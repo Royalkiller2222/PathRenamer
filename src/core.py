@@ -473,12 +473,12 @@ def _to_int(value, default):
     except (TypeError, ValueError):
         return default
 
-def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_type="dvd", episode_title=None, year="", episodes=None, air_date=None, digits=2):
+def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_codec="", audio_channels="", media_source="", resolution="", episode_title=None, year="", episodes=None, air_date=None, digits=2):
     """episodes: all episode numbers in the file (multi-episode files become
     S01E01-E02, Plex's form). air_date: date-based shows become "2024-05-17"
-    inside a "Season 2024" folder, as Plex expects. Absolute numbers are one long
-    season 1 ("Season 01/One Piece S01E1071"), the only form that Plex, Jellyfin,
-    Emby and Kodi all read; digits: how many a number has at least."""
+    inside a "Season 2024" folder, as Plex expects. digits: how many an episode's
+    number has at least (a show counted 1 to 1071 as one long season 1 sorts well
+    with 0063)."""
     if isinstance(show, list):
         show = show[0] if show else "Unknown"
     if isinstance(title, list):
@@ -496,7 +496,7 @@ def fmt_tv(show, season, episode, title, ext, template, video_codec="", audio_co
 
     if isinstance(episode, (list, tuple)):
         episodes, episode = list(episode), (episode[0] if episode else None)
-    s = 1 if episode_type == "absolute" else _to_int(season, 1)
+    s = _to_int(season, 1)
     eps = [n for n in (_to_int(x, None) for x in (episodes or [])) if n is not None]
     if not eps:
         eps = [_to_int(episode, 1)]
@@ -1282,13 +1282,13 @@ class TVDBClient:
         if order == "absolute":
             numbers = [e.get("absolute") for e in wanted]
             if all(isinstance(n, int) and n > 0 for n in numbers):
-                return season, numbers
+                return 1, numbers
         for season_type in self.ORDERS.get(order, ()):
             listed = {e["id"]: (e["season"], e["number"]) for e in self.get_episodes(series_id, season_type)}
             mapped = [listed.get(e["id"]) for e in wanted]
             if all(mapped) and len({s for s, _ in mapped}) == 1:
                 if order == "absolute":
-                    return season, [n for _, n in mapped]
+                    return 1, [n for _, n in mapped]
                 return mapped[0][0], [n for _, n in mapped]
         return None
 
@@ -1600,10 +1600,13 @@ class Choices:
     same name is matched the same way next time."""
     def __init__(self, path=None):
         self.path = Path(path or CHOICES_FILE)
+        self._all = self._read()
+    def _read(self):
         try:
-            self._all = json.loads(self.path.read_text("utf-8"))
+            kept = json.loads(self.path.read_text("utf-8"))
+            return kept if isinstance(kept, dict) else {}
         except (OSError, ValueError):
-            self._all = {}
+            return {}
     @staticmethod
     def _key(kind, title, year):
         return f"{'movie' if kind == 'movie' else 'tv'}|{title_key(title)}|{year or ''}"
@@ -1614,6 +1617,7 @@ class Choices:
         if not title or not chosen_id or not chosen_id[1]:
             return
         key = self._key(kind, title, year)
+        self._all = self._read() or self._all        # (another window or the watch folder may have added some)
         self._all.pop(key, None)
         self._all[key] = {"title": chosen_title, "source": chosen_id[0], "id": chosen_id[1]}
         self._all = dict(list(self._all.items())[-2000:])
@@ -2049,8 +2053,8 @@ class MatchEngine:
         """(season, episodes) in the chosen episode order for numbers in the
         aired order. TheTVDB first (with a key): its DVD, alternate (streaming)
         and absolute orders. Then TVMaze's alternate lists; absolute counts
-        every regular episode from the first. Numbers stay as they are when
-        neither has such an order for the show."""
+        every regular episode from the first, all in season 1. Numbers stay as
+        they are when neither has such an order for the show, and for specials."""
         if order not in ("dvd", "streaming", "absolute") or not episodes:
             return season, episodes
         if self.tvdb:
@@ -2071,7 +2075,7 @@ class MatchEngine:
                              key=lambda e: (e["season"], e["number"]))
             position = {(e["season"], e["number"]): i + 1 for i, e in enumerate(regular)}
             numbers = [position.get((season, n)) for n in episodes]
-            return (season, numbers) if all(numbers) else (season, episodes)
+            return (1, numbers) if all(numbers) else (season, episodes)
         alternate = self.tvmaze.get_alternate_order(show_id, order)
         if not alternate:
             return season, episodes
@@ -2120,10 +2124,10 @@ class MatchEngine:
         name_season, name_eps = (season, numbers) if day else \
             self._in_order(found.ids.get("tvmaze") if found else None, season, numbers, order, show, year)
         digits = 2
-        if order == "absolute" and found:            # a show with more than 99 episodes sorts well with 001
+        if order == "absolute" and found and name_season == 1:     # more than 99 episodes sort well with 001
             digits = max(2, len(str(sum(1 for e in self.matcher.episodes(found) if e["season"]))))
         rel = fmt_tv(show, name_season, name_eps[0] if name_eps else None, ep_title, path.suffix.lower(), template, *tags,
-                     order, ep_title, year, episodes=name_eps, air_date=day, digits=digits)
+                     ep_title, year, episodes=name_eps, air_date=day, digits=digits)
         return self._candidate(path, rel, media_type, chance, tags, reason, title=show, season=season,
                                episodes=list(numbers), year=year)
 

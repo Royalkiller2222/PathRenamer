@@ -565,3 +565,28 @@ def test_renaming_waits_for_nobody_and_the_check_goes_on(make_window, qapp, seas
     assert fake_sound.log[:3] == ["Show S01E02.mkv", "stop", "New S01E02.mkv"]
     assert wait_until(qapp, lambda: w._checker is None, 30)
     assert new.with_suffix(".en.srt").read_bytes() != old
+
+
+@pytest.mark.parametrize("way", ["menu", "history"])
+def test_undo_waits_for_nobody_either(make_window, main, qapp, season, fake_sound, monkeypatch, way):
+    w = make_window()
+    fake_sound.table.pop("Show S01E02.mkv")                      # this one takes long
+    w._fix_downloaded([find_subtitle_siblings(season[1])[0]])
+    wait(qapp, 50)
+    busy = []
+    monkeypatch.setattr(w.renamer, "can_undo", lambda: True)
+    monkeypatch.setattr(w.renamer, "undo_last", lambda: busy.append(w._checker) or core.RenameResult())
+
+    class History:
+        undo_results = []
+
+        def __init__(self, renamer, parent):
+            pass
+
+        def exec(self):
+            busy.append(w._checker)
+    monkeypatch.setattr(main, "HistoryDialog", History)
+    w._undo() if way == "menu" else w._show_history()
+    assert busy == [None] and fake_sound.log[:2] == ["Show S01E02.mkv", "stop"]
+    assert w._checker is not None                                # and goes on, as the video is still there
+    w._stop_checker()
