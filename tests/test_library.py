@@ -118,6 +118,23 @@ def test_numbers_that_run_on_across_seasons(tmp_path):
     assert missing_lines(f, titles=False) == ["Episodes: 4, 5, 8, 10"] and f.tag(1, 8) == "episode 8"
 
 
+def test_a_season_that_is_longer_here_is_not_a_show_without_seasons(tmp_path):
+    """One database counts a double-length finale once, the library's names count it twice."""
+    files = season(tmp_path, "Harbor Lights", 1, range(1, 8))
+    more = dict(HARBOR, episodes=episodes(7, 4, 3))
+    for second in ((), (more,)):
+        _, (f,) = check([("tv", tmp_path)], HARBOR, second=second)
+        assert not f.absolute and [s.number for s in f.seasons] == [2, 3] and all(s.whole for s in f.seasons)
+        assert f.unknown == ([] if second else [(files[6], "Harbor Lights has no S01E07")])
+
+
+def test_a_library_named_in_absolute_order(tmp_path):
+    """... but if that is how the settings name shows, the numbers do run on."""
+    season(tmp_path, "Harbor Lights", 1, range(1, 8))
+    _, (f,) = check([("tv", tmp_path)], HARBOR, episode_tv="absolute")
+    assert f.absolute and (f.there, f.total) == (7, 13) and not f.unknown
+
+
 def test_specials_next_to_numbers_that_run_on(tmp_path):
     """One special must not make the rest look like a very long first season."""
     season(tmp_path, "Harbor Lights", 1, range(1, 14))
@@ -216,6 +233,12 @@ def test_loose_files_of_two_shows_with_one_name(tmp_path):
     _, found = check([("tv", tmp_path)], old, new)
     assert sorted((f.title, f.there, len(f.twice)) for f in found) == [("Doctor Whom (1963)", 2, 0),
                                                                        ("Doctor Whom (2005)", 2, 0)]
+
+
+def test_every_loose_file_of_an_unknown_show_is_listed(tmp_path):
+    files = make_files(tmp_path, *(f"Something.Else.S01E{n:02d}.mkv" for n in range(1, 5)))
+    _, (f,) = check([("tv", tmp_path)], HARBOR)
+    assert [p for p, _ in f.unknown] == files
 
 
 def test_a_name_without_a_title_can_be_given_one(tmp_path):
@@ -372,6 +395,13 @@ def test_answers_are_kept_and_forgotten_in_time(tmp_path):
     assert ("/shows/2/episodes", ()) in answers()
     now[0] += 40 * 86400
     assert ("/shows/2/episodes", ()) not in answers()
+
+
+def test_every_database_s_dates_are_understood():
+    a = Answers("x", ":memory:", clock=lambda: datetime.datetime(2026, 6, 1).timestamp())
+    for name in ("airdate", "air_date", "aired", "released"):          # TVMaze, TMDB, TheTVDB, Cinemeta
+        assert [a._keep_for([{name: day}]) for day in ("2026-05-20", "2004-01-01", None)] == [1, 30, 1], name
+    assert a._keep_for({"name": "x", "ended": None}) == 14
 
 
 def test_a_damaged_file_of_answers_does_no_harm(tmp_path):

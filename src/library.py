@@ -157,13 +157,14 @@ class Answers:
 
     def _keep_for(self, data):
         """Days until an answer is asked for again. Shows that still run get new episodes."""
-        dates = re.findall(r'"(?:airdate|aired|released|ended)": "(\d{4}-\d\d-\d\d)', json.dumps(data)) if data else []
         if not data:
             return 1
-        if dates:
-            newest = datetime.date.fromisoformat(max(dates))
+        text = json.dumps(data)                # (every database has its own word for the day)
+        days = re.findall(r'"(?:airdate|air_date|aired|released|ended)": "(\d{4}-\d\d-\d\d)', text)
+        if days:
+            newest = datetime.date.fromisoformat(max(days))
             return 30 if (datetime.date.fromtimestamp(self.clock()) - newest).days > 365 else 1
-        return 14
+        return 1 if re.search(r'"(?:airdate|air_date|aired|released)":', text) else 14
 
     def __contains__(self, question):
         if question in self.memory:
@@ -334,16 +335,15 @@ class LibraryCheck:
             title = self.engine._title(known[1], kind, known[0])
             if title is not None:
                 return title, None
+        why, matches = "No title in the names", []
+        if guess.title:
+            result = self.engine.matcher.match(self.engine.clues(files, kind))
+            if result.best and result.best.chance >= SURE:
+                return result.best.title, None
+            why, matches = result.reason(), self.engine._best_matches(result, 6)
         everything = [f for f, _ in group]
-        name = folder.name if folder else guess.title or files[0].stem
-        if not guess.title:
-            return None, Found(kind, name, folder=folder, files=everything,
-                               unknown=[(folder or files[0], "No title in the names")])
-        result = self.engine.matcher.match(self.engine.clues(files, kind))
-        if result.best and result.best.chance >= SURE:
-            return result.best.title, None
-        return None, Found(kind, name, folder=folder, files=everything, matches=self.engine._best_matches(result, 6),
-                           unknown=[(folder or files[0], result.reason())])
+        return None, Found(kind, folder.name if folder else guess.title or files[0].stem, folder=folder, files=everything,
+                           matches=matches, unknown=[(p, why) for p in ([folder] if folder else everything)])
 
     def _lists(self, title):
         """[(database, its episodes)]: every list there is of this show."""
@@ -355,17 +355,18 @@ class LibraryCheck:
     def _show(self, kind, folder, title, group):
         out = Found(kind, title.name, title.year, title.selected_id, folder, [f for f, _, _ in group])
         anime = title.anime or kind == "anime"
+        order = self.engine.cfg.get("episode_anime" if kind == "anime" else "episode_tv", "aired")
         lists, placed = [], []
         for name, episodes in self._lists(title):
-            episodes = self._in_order(kind, title, episodes)
-            absolute = self._absolute(group, episodes)
+            episodes = self._in_order(order, title, episodes)
+            absolute = self._absolute(group, episodes, order == "absolute")
             if absolute:
                 episodes = absolute
             lists.append((episodes, bool(absolute)))
             placed.append([self._episodes_of(clue, episodes, anime, title.name, None if absolute else part)
                            for _, clue, part in group])
         # Databases number some shows differently: the one that fits the library's names counts
-        best = max(range(len(lists)), key=lambda i: (sum(1 for p in placed[i] if p), -i))
+        best = max(range(len(lists)), key=lambda i: (sum(1 for p in placed[i] if p), not lists[i][1], -i))
         episodes, out.absolute = lists[best]
         if not episodes:
             out.unknown.append((folder, f"{title.name}: the list of its episodes couldn't be loaded"))
@@ -385,9 +386,9 @@ class LibraryCheck:
         return out
 
     @staticmethod
-    def _absolute(group, episodes):
+    def _absolute(group, episodes, wanted):
         """The list counted 1, 2, 3 … when the library's names count like that
-        ("One Piece - 1015"), else None."""
+        ("One Piece - 1015"), else None. wanted: the settings name shows this way."""
         group = [g for g in group if g[1].season != 0]             # specials keep their own numbers
         numbers = [n for _, clue, _ in group for n in clue.episodes]
         if not numbers or any(clue.season not in (None, 1) or clue.date or (part and part.season not in (None, 1))
@@ -395,14 +396,14 @@ class LibraryCheck:
             return None
         regular = sorted((e for e in episodes if (e["season"] or 0) > 0), key=lambda e: (e["season"], e["number"]))
         first = max((e["number"] for e in regular if e["season"] == regular[0]["season"]), default=0)
-        if all(clue.season == 1 for _, clue, _ in group) and max(numbers) <= first:
-            return None                        # an ordinary first season
+        beyond = {n for n in numbers if n > first}
+        if all(clue.season == 1 for _, clue, _ in group) and len(beyond) <= (0 if wanted else SPLIT):
+            return None                        # an ordinary first season, maybe with its finale counted as two
         return [dict(e, season=1, number=i) for i, e in enumerate(regular, 1)]
 
-    def _in_order(self, kind, title, episodes):
+    def _in_order(self, order, title, episodes):
         """The list, numbered the way the settings name this library (DVD or
         streaming order; absolute numbers are understood without this)."""
-        order = self.engine.cfg.get("episode_anime" if kind == "anime" else "episode_tv", "aired")
         if order not in ("dvd", "streaming"):
             return episodes
         out = []

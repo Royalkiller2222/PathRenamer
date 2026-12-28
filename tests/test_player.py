@@ -569,24 +569,38 @@ def test_renaming_waits_for_nobody_and_the_check_goes_on(make_window, qapp, seas
 
 @pytest.mark.parametrize("way", ["menu", "history"])
 def test_undo_waits_for_nobody_either(make_window, main, qapp, season, fake_sound, monkeypatch, way):
+    from PyQt6.QtWidgets import QMessageBox
     w = make_window()
-    fake_sound.table.pop("Show S01E02.mkv")                      # this one takes long
-    w._fix_downloaded([find_subtitle_siblings(season[1])[0]])
+    subs = [find_subtitle_siblings(v)[0] for v in season[:2]]
+    assert w.renamer.save_subtitle(subs[0], b"changed") is None
+    fake_sound.table.clear()                                     # listening never ends
+    w._fix_downloaded(subs[1:])
     wait(qapp, 50)
-    busy = []
-    monkeypatch.setattr(w.renamer, "can_undo", lambda: True)
-    monkeypatch.setattr(w.renamer, "undo_last", lambda: busy.append(w._checker) or core.RenameResult())
+    busy, real = [], w.renamer.undo_batch
+    monkeypatch.setattr(w.renamer, "undo_batch", lambda b: busy.append(w._checker) or real(b))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    if way == "menu":
+        w._undo()
+    else:
+        def use(dlg):
+            assert w._checker is not None                        # only looking at the list stops nothing
+            dlg.batch_list.selectRow(0)
+            dlg.btn_undo.click()
+        monkeypatch.setattr(main.HistoryDialog, "exec", use)
+        w._show_history()
+    assert busy == [None] and subs[0].read_bytes() != b"changed"
+    assert fake_sound.log == ["Show S01E02.mkv", "stop", "Show S01E02.mkv"]      # and goes on, as the video is still there
+    w._stop_checker()
 
-    class History:
-        undo_results = []
 
-        def __init__(self, renamer, parent):
-            pass
-
-        def exec(self):
-            busy.append(w._checker)
-    monkeypatch.setattr(main, "HistoryDialog", History)
-    w._undo() if way == "menu" else w._show_history()
-    assert busy == [None] and fake_sound.log[:2] == ["Show S01E02.mkv", "stop"]
-    assert w._checker is not None                                # and goes on, as the video is still there
+def test_only_one_check_runs_at_a_time(make_window, qapp, season, fake_sound):
+    w = make_window()
+    fake_sound.table.clear()
+    subs = [find_subtitle_siblings(v)[0] for v in season[:3]]
+    w._fix_downloaded(subs[:1])
+    w._start_checker([(season[1], [subs[1]])])                   # more to do while the first one is listening
+    assert fake_sound.log == ["Show S01E01.mkv", "stop", "Show S01E01.mkv"]
+    assert [v.name for v, _ in w._checker.todo] == ["Show S01E01.mkv", "Show S01E02.mkv"]
+    w._start_checker([])
+    assert len(fake_sound.log) == 3                              # nothing new: it isn't disturbed
     w._stop_checker()

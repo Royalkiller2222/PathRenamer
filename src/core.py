@@ -1277,7 +1277,7 @@ class TVDBClient:
         """(season, episodes) in the order for aired numbers, or None."""
         aired = {(e["season"], e["number"]): e for e in self.get_episodes(series_id, "default")}
         wanted = [aired.get((season, n)) for n in episodes]
-        if not all(wanted):
+        if not all(wanted) or (order == "absolute" and not season):        # (specials aren't counted)
             return None
         if order == "absolute":
             numbers = [e.get("absolute") for e in wanted]
@@ -1288,7 +1288,7 @@ class TVDBClient:
             mapped = [listed.get(e["id"]) for e in wanted]
             if all(mapped) and len({s for s, _ in mapped}) == 1:
                 if order == "absolute":
-                    return 1, [n for _, n in mapped]
+                    return (1, [n for _, n in mapped]) if mapped[0][0] else None
                 return mapped[0][0], [n for _, n in mapped]
         return None
 
@@ -1692,7 +1692,8 @@ class MatchEngine:
                       [self._clue(f, g) for f, g in zip(group, guesses)],
                       release=any(set(g.raw or {}) & {"screen_size", "source", "video_codec", "audio_codec",
                                                       "release_group", "edition"} for g in guesses),
-                      ids={db: n for g in reversed(guesses) for db, n in g.ids.items()})
+                      ids={db: n for g in reversed(guesses) for db, n in g.ids.items()},
+                      runs_on=self.cfg.get("episode_tv") == "absolute")
         for f, c in list(zip(group, clues.files))[:3]:
             c.minutes = getattr(self.media_info(f), "minutes", 0) or 0
         return clues

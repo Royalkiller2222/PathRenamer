@@ -210,6 +210,7 @@ class Clues:
     files: List[FileClue] = field(default_factory=list)
     release: bool = False                      # the name has release tags (1080p, BluRay, ...)
     ids: Dict[str, object] = field(default_factory=dict)     # its numbers in databases, written in the name
+    runs_on: bool = False                      # "S01E63" may be the 63rd episode of all, not only for anime
 
     def __post_init__(self):
         self.country = ""
@@ -680,7 +681,7 @@ class Matcher:
         if not eps:
             return [None] * len(clues.files)
         part = next((p for text in clues.titles[:2] for s in self.sources if (p := self._ask(s, "part", text, t))), None)
-        anime = t.anime or clues.kind == "anime"
+        anime = t.anime or clues.kind == "anime" or clues.runs_on
         found = [find_episode(f, eps, anime, t.name, part) for f in clues.files]
         if None in found:
             other = self._second_list(t)

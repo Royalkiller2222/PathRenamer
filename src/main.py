@@ -1900,9 +1900,11 @@ class CustomThemeDialog(QDialog):
 class HistoryDialog(QDialog):
     """Past renames (kept between sessions); any of them can be undone."""
 
-    def __init__(self, renamer, parent=None):
+    def __init__(self, renamer, parent=None, undo=None):
+        """undo(number of a rename) -> RenameResult, in place of the renamer's own."""
         super().__init__(parent)
         self.renamer = renamer
+        self._undo_batch = undo or renamer.undo_batch
         self.undo_results = []
         self.setWindowTitle("Rename History")
         self.setMinimumSize(820, 520)
@@ -1999,7 +2001,7 @@ class HistoryDialog(QDialog):
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply != QMessageBox.StandardButton.Yes:
             return
-        result = self.renamer.undo_batch(b["id"])
+        result = self._undo_batch(b["id"])
         self.undo_results.append(result)
         if result.failed:
             details = "\n".join(f"{o.src.name}: {o.error}" for o in result.failed[:10])
@@ -4078,10 +4080,14 @@ class MainWindow(QMainWindow):
     def _undo(self):
         if not self.renamer.can_undo():
             return
+        self._report_undo(self._undoing(self.renamer.undo_last))
+
+    def _undoing(self, undo):
+        """Undo while no video is being listened to: Windows doesn't move open files."""
         waiting = self._stop_checker()
-        result = self.renamer.undo_last()
-        self._go_on_checking(waiting)
-        self._report_undo(result)
+        result = undo()
+        self._start_checker([(v, [s for s in subs if s.exists()]) for v, subs in waiting if v.exists()])
+        return result
 
     def _report_undo(self, result):
         ok_count = len(result.succeeded)
@@ -4096,10 +4102,8 @@ class MainWindow(QMainWindow):
         self._update_undo_buttons()
 
     def _show_history(self):
-        waiting = self._stop_checker()
-        dlg = HistoryDialog(self.renamer, self)
+        dlg = HistoryDialog(self.renamer, self, lambda b: self._undoing(lambda: self.renamer.undo_batch(b)))
         dlg.exec()
-        self._go_on_checking(waiting)
         if dlg.undo_results:
             self._report_undo(dlg.undo_results[-1])
         self._update_undo_buttons()
@@ -4765,20 +4769,17 @@ class MainWindow(QMainWindow):
         the video: move the new ones that clearly don't fit, in the background."""
         if not subtitles or not self.cfg.get("subs_fix_timing", True):
             return
-        todo = self._stop_checker()
-        for path in subtitles:
-            video = find_video_of(Path(path))
-            if video is not None:
-                todo.append((video, [Path(path)]))
-        self._start_checker(todo)
+        self._start_checker([(video, [Path(p)]) for p in subtitles if (video := find_video_of(Path(p))) is not None])
 
     def _start_checker(self, todo):
+        """Test these subtitles after the ones it is still busy with: [(video, [subtitles])]"""
         try:
             import player
         except ImportError:                      # (running from source without everything installed)
             return
         if not todo:
             return
+        todo = self._stop_checker() + todo
         fixed = []
 
         def tested(video, subtitle, timing, problem):
@@ -4801,10 +4802,6 @@ class MainWindow(QMainWindow):
         self._checker.tested.connect(tested)
         self._checker.finished.connect(finished)
         self._checker.start()
-
-    def _go_on_checking(self, waiting):
-        """After an undo: test the rest of the downloaded subtitles that are still there."""
-        self._start_checker([(v, [s for s in subs if s.exists()]) for v, subs in waiting if v.exists()])
 
     def _stop_checker(self):
         """Stop testing downloaded subtitles (it keeps the video open); what was left to do."""
