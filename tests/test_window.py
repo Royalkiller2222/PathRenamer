@@ -222,3 +222,11 @@ def test_long_names_are_never_cut(main, make_window, qapp, tmp_path, layout):
         assert needed > 2 * fm.height() and table.rowHeight(row) >= needed
     assert table.item(0, 0).text() == name               # only the picture of it has the extra places
     assert breakable("Dune (2021) 1080p H.264 5.1") == "Dune (2021) 1080p H.264 5.1"
+
+
+def test_the_self_test_of_the_finished_app(main, monkeypatch):
+    pytest.importorskip("webrtcvad")
+    pytest.importorskip("PyQt6.QtMultimediaWidgets", exc_type=ImportError)
+    assert main.self_test() == 0
+    monkeypatch.setitem(__import__("sys").modules, "webrtcvad", None)        # left out of the exe
+    assert main.self_test() == 1

@@ -280,6 +280,9 @@ Actions**:
 | `OPENSUBTITLES_API_KEY` | Secret | The app's OpenSubtitles API key, for subtitles and for finding files by their fingerprint. Without it, users enter their own. |
 | `TVDB_API_KEY` | Secret | The app's TheTVDB API key, for DVD, streaming and absolute orders. Without it, users can enter their own (Settings → API Keys); otherwise those orders come from TVmaze. |
 
+The build also accepts the two Polar values as secrets, and warns on the run's page
+about every one of these that is missing.
+
 To start selling Pro:
 
 1. Create an organization on [polar.sh](https://polar.sh). Polar is the

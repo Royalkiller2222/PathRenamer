@@ -5134,7 +5134,21 @@ def _show_running_copy(name):
     return True
 
 
+def self_test():
+    """Everything that is only loaded when it is used: is it in this copy? (The
+    release build starts the finished app with --self-test.)"""
+    try:
+        import checkup, library, player                     # noqa: F401
+        import numpy, sqlite3, webrtcvad                    # noqa: F401
+        return 0
+    except Exception as e:
+        log.critical(f"Something is missing in this copy: {e!r}")
+        return 1
+
+
 if __name__ == "__main__":
+    if "--self-test" in sys.argv[1:]:
+        sys.exit(self_test())
     app = QApplication(sys.argv)
     app.setApplicationName("PathRenamer")
     app.setApplicationVersion(APP_VERSION)

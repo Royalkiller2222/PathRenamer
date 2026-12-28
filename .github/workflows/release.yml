@@ -69,8 +69,8 @@ jobs:
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           TVDB_API_KEY: ${{ secrets.TVDB_API_KEY }}
-          POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID }}
-          POLAR_PORTAL_URL: ${{ vars.POLAR_PORTAL_URL }}
+          POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID || secrets.POLAR_ORGANIZATION_ID }}
+          POLAR_PORTAL_URL: ${{ vars.POLAR_PORTAL_URL || secrets.POLAR_PORTAL_URL }}
         run: |
           $lines = @(
             "# Written by the release build. Not in git.",
@@ -80,6 +80,10 @@ jobs:
             "POLAR_PORTAL_URL = '$($env:POLAR_PORTAL_URL -replace "'", '')'"
           )
           Set-Content -Path src/build_info.py -Value $lines -Encoding utf8
+          foreach ($name in "OPENSUBTITLES_API_KEY", "TVDB_API_KEY", "POLAR_ORGANIZATION_ID") {
+            $there = [bool][Environment]::GetEnvironmentVariable($name)
+            if ($there) { "${name}: built in" } else { "::warning::$name is not set, so this build goes without it (DEVELOPMENT.md says what that means)" }
+          }
 
       - name: Build PathRenamer.exe
         working-directory: src
@@ -91,16 +95,22 @@ jobs:
           --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz
           --distpath ../dist main.py
 
-      # Fix Subtitle Timing and the styles need these; without them they would only fail when used
+      # Test Subtitles, Check My Library and the styles need these; without them they would only fail when used
       - name: Check the video player and the fonts are in the exe
         shell: pwsh
         run: |
           $parts = (pyi-archive_viewer -l -b dist/PathRenamer.exe | Out-String)
-          foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy") {
+          foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy", "_sqlite3") {
             if ($parts -notmatch $part) { throw "$part is missing from PathRenamer.exe" }
           }
           foreach ($file in Get-ChildItem src/looks/fonts, src/looks/img -File) {
             if ($parts -notmatch [regex]::Escape($file.Name)) { throw "$($file.Name) is missing from PathRenamer.exe" }
+          }
+          $test = Start-Process dist/PathRenamer.exe -ArgumentList "--self-test" -PassThru
+          if (-not $test.WaitForExit(90000)) { $test.Kill(); throw "The self-test of PathRenamer.exe did not end" }
+          if ($test.ExitCode -ne 0) {
+            Get-Content "$env:APPDATA/PathRenamer/pathrenamer.log" -Tail 20
+            throw "PathRenamer.exe lacks something it needs"
           }
           "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
 
@@ -217,8 +227,8 @@ jobs:
         env:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           TVDB_API_KEY: ${{ secrets.TVDB_API_KEY }}
-          POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID }}
-          POLAR_PORTAL_URL: ${{ vars.POLAR_PORTAL_URL }}
+          POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID || secrets.POLAR_ORGANIZATION_ID }}
+          POLAR_PORTAL_URL: ${{ vars.POLAR_PORTAL_URL || secrets.POLAR_PORTAL_URL }}
         run: |
           python3 - <<'PY'
           import os
