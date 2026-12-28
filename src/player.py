@@ -269,6 +269,7 @@ class Picture(QVideoWidget):
             self.clicked.emit()
 
     def mouseDoubleClickEvent(self, event):
+        self.clicked.emit()                  # the first click has paused the video: play on
         self.double_clicked.emit()
 
 

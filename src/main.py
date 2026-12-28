@@ -4080,13 +4080,21 @@ class MainWindow(QMainWindow):
     def _undo(self):
         if not self.renamer.can_undo():
             return
-        self._report_undo(self._undoing(self.renamer.undo_last))
+        self._report_undo(self._quietly(self.renamer.undo_last))
 
-    def _undoing(self, undo):
-        """Undo while no video is being listened to: Windows doesn't move open files."""
-        waiting = self._stop_checker()
-        result = undo()
-        self._start_checker([(v, [s for s in subs if s.exists()]) for v, subs in waiting if v.exists()])
+    def _quietly(self, work):
+        """Do something while no downloaded subtitle is being tested: that keeps
+        the video open, and Windows doesn't move open files. Subtitles that were
+        moved or given another timing meanwhile aren't tested any more."""
+        def content(path):
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
+        waiting = [(v, {s: content(s) for s in subs}) for v, subs in self._stop_checker()]
+        result = work()
+        self._start_checker([(v, same) for v, before in waiting
+                             if (same := [s for s, text in before.items() if text and content(s) == text]) and v.exists()])
         return result
 
     def _report_undo(self, result):
@@ -4102,7 +4110,7 @@ class MainWindow(QMainWindow):
         self._update_undo_buttons()
 
     def _show_history(self):
-        dlg = HistoryDialog(self.renamer, self, lambda b: self._undoing(lambda: self.renamer.undo_batch(b)))
+        dlg = HistoryDialog(self.renamer, self, lambda b: self._quietly(lambda: self.renamer.undo_batch(b)))
         dlg.exec()
         if dlg.undo_results:
             self._report_undo(dlg.undo_results[-1])
@@ -4691,7 +4699,7 @@ class MainWindow(QMainWindow):
             return []
         dlg = player.TimingDialog(video, self.renamer, find_subtitle_siblings(video), subtitle, self,
                                   colors=looks.palette_for(self.cfg), volume=self.cfg.get("player_volume", 80))
-        dlg.exec()
+        self._quietly(dlg.exec)
         dlg.deleteLater()
         if dlg.volume.value() != self.cfg.get("player_volume", 80):
             self.cfg["player_volume"] = dlg.volume.value()
@@ -4722,7 +4730,7 @@ class MainWindow(QMainWindow):
         dlg = player.TestAllDialog(videos, self.renamer, find_subtitle_siblings,
                                    self._checkup if self._checkup is not None and self._checkup.isActiveWindow() else self,
                                    looks.palette_for(self.cfg), self._open_player)
-        dlg.exec()
+        self._quietly(dlg.exec)
         dlg.deleteLater()
         self._update_undo_buttons()
 
@@ -4744,12 +4752,22 @@ class MainWindow(QMainWindow):
     def _take_from_checkup(self, files, kind):
         """Files from the check-up, to rename them or get subtitles for them."""
         if self._scanning:
+            self.status.showMessage("Wait for the preview to finish first.")
             return
-        self._clear_file_list()
-        self.combo.setCurrentIndex(self.MEDIA_TYPES.index(kind))
+        index, there = self.MEDIA_TYPES.index(kind), self.file_list.count()
+        if there and index != self.combo.currentIndex():         # the list is for one kind at a time
+            B = QMessageBox.StandardButton
+            if QMessageBox.question(
+                    self._checkup, "Put in the List",
+                    f"The list in the main window has {there} file{'s' if there != 1 else ''} under "
+                    f"{self.combo.currentText()}. Clear it, and put {len(files)} there under "
+                    f"{self.combo.itemText(index)}?", B.Yes | B.No, B.No) != B.Yes:
+                return
+            self._clear_file_list()
+        self.combo.setCurrentIndex(index)
         self._add_files_to_list(files)
         self.show_window()
-        self.status.showMessage(f"{len(files)} file(s) from your library. Click Preview to see their new names.")
+        self.status.showMessage(f"{len(files)} file(s) from your library added. Click Preview to see their new names.")
 
     def _which_show(self, found, engine):
         """The user says which show a folder of the library is; it is remembered."""

@@ -131,6 +131,26 @@ def test_files_go_to_the_main_list(window, media):
     assert w.file_list.count() == 3
 
 
+def test_the_main_list_is_not_wiped(window, media, monkeypatch, tmp_path):
+    """Someone may have corrected two hundred matches there."""
+    from PyQt6.QtWidgets import QMessageBox
+    w, d = window
+    mine = make_files(tmp_path / "dl", "Mine.S01E01.mkv", "Mine.S01E02.mkv")
+    w.combo.setCurrentIndex(w.MEDIA_TYPES.index("tv"))
+    w._add_files_to_list(mine)
+    choose(d, 2, "Something Else")
+    d.btn_list.click()                       # the same kind: added, as if dropped there
+    assert w.file_list.count() == 4
+    w.combo.setCurrentIndex(w.MEDIA_TYPES.index("movie"))        # another kind: only after a question
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
+    d.btn_list.click()
+    assert "4 files" in asked[0] and w.file_list.count() == 4 and w._media_type() == "movie"
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    d.btn_list.click()
+    assert w.file_list.count() == 2 and w._media_type() == "tv"
+
+
 def test_copies_go_to_the_recycle_bin_only_when_asked(window, monkeypatch, media):
     from PyQt6.QtWidgets import QMessageBox
     import checkup
@@ -171,6 +191,38 @@ def test_it_says_when_an_episode_would_be_gone(bin_, media):
     double = "Harbor Lights S01E02-E03.mkv"
     gone, asked = bin_(media / "tv/Harbor Lights/Season 01", [double], double)
     assert gone == [double] and asked.endswith("After this you no longer have Harbor Lights S01E03.")
+
+
+def test_an_episode_without_any_file_left_is_missing(bin_, window, qapp, media):
+    _, d = window
+    assert "2, 3" not in rows(d.missing)[0][1][0][0][1]
+    bin_(media / "tv/Harbor Lights/Season 01", ["Harbor Lights S01E02 again.mkv"], "S01E02.mkv", "S01E02 again.mkv")
+    assert wait_until(qapp, lambda: not d.running(), 10)
+    (show, seasons), = rows(d.missing)
+    assert show[1:] == ["2 episodes and 2 whole seasons", "4 of 13"] and seasons[0][0][1] == "2, 3"
+    assert not any("Harbor" in r[0][0] for r in rows(d.twice))
+
+
+def test_a_film_in_the_bin_leaves_every_page(bin_, window, media):
+    _, d = window
+    d.with_subtitles.setChecked(True)
+    folder = media / "movies/Old Film (1939)"
+    bin_(folder, ["Old Film (1939) 480p.mkv"], "Old Film (1939) 480p.mkv")
+    silent = [text for r in rows(d.silent) for text in [r[0][0], *(c[0][0] for c in r[1])]]
+    assert "Old Film (1939) 1080p.mkv" in silent and "Old Film (1939) 480p.mkv" not in silent
+
+
+def test_only_a_known_quality_is_called_the_best(window, qapp, media):
+    _, d = window
+    make_files(media / "movies", "New Film (2010)/New Film (2010) 4K.ts", "New Film (2010)/New Film (2010) 1080p.ts",
+               "Odd Film (2011)/Odd Film (2011).ts", "Odd Film (2011)/Odd Film (2011) 720p.ts",
+               "Two Film (2012)/Two Film (2012) 720p a.ts", "Two Film (2012)/Two Film (2012) 720p b.ts")
+    d.btn_check.click()
+    assert wait_until(qapp, lambda: not d.running(), 20)
+    best = {r[0][0][3:]: [(c[0][0].split("\n")[0], c[0][1]) for c in r[1]] for r in rows(d.twice)}
+    assert best["New Film (2010)"] == [("New Film (2010) 4K.ts", "2160p\nThe best one"), ("New Film (2010) 1080p.ts", "1080p")]
+    assert [q for _, q in best["Odd Film (2011)"]] == ["720p", ""]
+    assert [q for _, q in best["Two Film (2012)"]] == ["720p", "720p"]
 
 
 def test_no_warning_while_another_file_has_the_episode(bin_, media):

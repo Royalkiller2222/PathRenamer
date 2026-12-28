@@ -604,3 +604,38 @@ def test_only_one_check_runs_at_a_time(make_window, qapp, season, fake_sound):
     w._start_checker([])
     assert len(fake_sound.log) == 3                              # nothing new: it isn't disturbed
     w._stop_checker()
+
+
+def test_what_the_user_saved_is_not_moved_again(make_window, qapp, season, fake_sound, monkeypatch):
+    """The subtitle was just downloaded and is still being tested, when the user sets its timing by hand."""
+    import player
+    w = make_window()
+    sub, speech = find_subtitle_siblings(season[1])[0], fake_sound.table.pop("Show S01E02.mkv")
+    w._fix_downloaded([sub, find_subtitle_siblings(season[2])[0]])
+    wait(qapp, 50)
+    mine = SubtitleFile(sub).retimed(1.0)
+
+    def by_hand(dlg):
+        assert w._checker is None                                # (it would read the same video)
+        w.renamer.save_subtitle(sub, mine)
+        dlg.saved.append(sub)
+    monkeypatch.setattr(player.TimingDialog, "exec", by_hand)
+    fake_sound.table["Show S01E02.mkv"] = speech
+    w._open_player(season[1])
+    assert wait_until(qapp, lambda: w._checker is None, 30)
+    assert sub.read_bytes() == mine and "Show S01E03" in w.status.currentMessage()      # the other one goes on
+    w._undo()
+    assert sub.read_bytes() != mine
+
+
+def test_a_double_click_does_not_pause(player, qapp):
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
+    picture, seen = player.Picture(), []
+    picture.clicked.connect(lambda: seen.append("play or pause"))
+    picture.double_clicked.connect(lambda: seen.append("full screen"))
+    left = Qt.MouseButton.LeftButton
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
+                 QEvent.Type.MouseButtonRelease):
+        qapp.sendEvent(picture, QMouseEvent(kind, QPointF(5, 5), QPointF(5, 5), left, left, Qt.KeyboardModifier.NoModifier))
+    assert seen == ["play or pause", "play or pause", "full screen"]       # paused for a moment, and plays on

@@ -31,6 +31,7 @@ SAMPLE = 8                   # files that say which show a folder is
 SPLIT = 3                    # a season's finale counted as this many episodes more by one database
 SETTLED = 60                 # days after which every database should know an episode
 _LINES = re.compile(r"(?i)(?<![0-9a-z])(?:4320|2160|1440|1080|720|576|480|360)(?=[pi](?![a-z]))")       # in a name
+_ULTRA = re.compile(r"(?i)(?<![0-9a-z])(?:4k|uhd|ultra[ ._-]?hd)(?![0-9a-z])")
 _PART = re.compile(r"(?i)[\s._-]+(?:cd|dis[ck]|dvd|part|pt)[\s._-]?\d{1,2}$")       # "Movie (2010) - cd1"
 
 
@@ -133,6 +134,7 @@ class Found:
         for its in (self.files, self.silent, *self.placed.values(), *(c.files for c in self.twice)):
             its[:] = [f for f in its if f != file]
         self.twice = [c for c in self.twice if len(c.files) > 1]
+        self.unknown = [(f, why) for f, why in self.unknown if f != file]
 
 
 # ── answers kept on disk ─────────────────────────────────────────────────────
@@ -498,14 +500,14 @@ class LibraryCheck:
         return list(look._shows(found.kind, None if found.folder else folder, folder, found.files))
 
     def quality(self, path):
-        """(lines of the picture, bytes): what makes one copy better than another."""
+        """(lines of the picture, 0 when nothing tells; bytes): what makes one copy better than another."""
         info = self.engine.media_info(path)
         try:
             size = path.stat().st_size
         except OSError:
             size = 0
         lines = re.match(r"\d+", getattr(info, "resolution", "") or "") or _LINES.search(path.stem)
-        return int(lines.group()) if lines else 0, size
+        return int(lines.group()) if lines else 2160 if _ULTRA.search(path.stem) else 0, size
 
     # ── movies ──
     def _movies(self, files):

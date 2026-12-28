@@ -218,7 +218,7 @@ class CheckupWindow(QDialog):
         self.btn_choose = self._button("Which Show Is It?…", "Say which show the chosen folder is. PathRenamer "
                                        "remembers it.", self._choose)
         self.btn_list = self._button("Put in the List", "Adds the files to the list in the main window, to rename them "
-                                     "or to download subtitles", self._put)
+                                     "or to download subtitles.\nThe chosen rows, or everything on this page.", self._put)
         self.btn_test = self._button("Test Their Subtitles…", "Checks the subtitles of every video of the chosen shows",
                                      self._test)
         close = self._button("Close", "", self.close)
@@ -422,12 +422,12 @@ class CheckupWindow(QDialog):
         for f in everything:
             for c in f.twice:
                 row = self.twice.add([c.name, f"{len(c.files)} files", ""], data=(f, None), bold=True, opens=True)
+                lines = [self.check.quality(path)[0] for path in c.files]
                 for i, path in enumerate(c.files):
-                    lines, _ = self.check.quality(path)
-                    quality = f"{lines}p" if lines else ""
-                    self.twice.add([f"{path.name}\nin {path.parent}", f"{quality}\nThe best one".strip() if i == 0 else quality,
-                                    library.size_text(path)], row, (f, path), tip=str(path),
-                                   color=self.colors["row_ok_fg"] if i == 0 else None)
+                    best = i == 0 and lines[0] > lines[1] and 0 not in lines
+                    self.twice.add([f"{path.name}\nin {path.parent}", (f"{lines[i]}p" if lines[i] else "")
+                                    + ("\nThe best one" if best else ""), library.size_text(path)], row, (f, path),
+                                   tip=str(path), color=self.colors["row_ok_fg"] if best else None)
                 row.setExpanded(True)
         self._nothing(self.twice, "Nothing is there twice.")
 
@@ -545,24 +545,28 @@ class CheckupWindow(QDialog):
 
     def _choose(self):
         """The user says which show a folder is; then its episodes are looked at."""
-        found, check = self._rows()[0][0], self.check
+        found, check = self._rows()[0][0], self.check        # (an unknown show: only one row can be chosen)
         chosen = self.choose(found, check.engine)
-        if not chosen:
-            return
+        if chosen:
+            self._look_again([(found, chosen)])
+
+    def _look_again(self, shows):
+        """[(Found, (title, (database, number)))]: what is missing there now?"""
+        check, names = self.check, ", ".join(f.name for f, _ in shows)
 
         def done(again, error):
             self._looking = False
-            if error is None:
-                self.found = {k: f for k, f in self.found.items() if f is not found}
-                for f in again:
+            for old, new in again or []:
+                self.found = {k: f for k, f in self.found.items() if f is not old}
+                for f in new:
                     self._keep(f)
             self._ended()
             if error is not None:
-                self.status.setText(f"{found.name} couldn't be looked up: {error}")
+                self.status.setText(f"{names} couldn't be looked up: {error}")
         self._looking = True
-        self.status.setText(f"Looking up {found.name}…")
+        self.status.setText(f"Looking up {names}…")
         self._update_buttons()
-        self.jobs.run(lambda: check.again(found, chosen), done)
+        self.jobs.run(lambda: [(f, check.again(f, title)) for f, title in shows], done)
 
     def _to_bin(self):
         """Only the copies the user chose, and only into the Recycle Bin."""
@@ -570,7 +574,8 @@ class CheckupWindow(QDialog):
         for found, path in self._rows():
             if isinstance(path, Path):
                 chosen.update(dict.fromkeys(library.parts_of(path, found.files), found))
-        lost = [name for f in {id(f): f for f in chosen.values()}.values() for name in f.lost_without(chosen)]
+        involved = list({id(f): f for f in chosen.values()}.values())
+        lost = [name for f in involved for name in f.lost_without(chosen)]
         warning = "" if not lost else ("\n\nAfter this you no longer have " + ", ".join(lost[:5])
                                        + (f" and {len(lost) - 5} more" if len(lost) > 5 else "") + ".")
         names = "\n".join(p.name for p in list(chosen)[:12]) + ("\n…" if len(chosen) > 12 else "")
@@ -579,7 +584,7 @@ class CheckupWindow(QDialog):
                                 f"Move {len(chosen)} file{'s' if len(chosen) > 1 else ''} to the Recycle Bin?\n\n{names}"
                                 + warning, B.Yes | B.No, B.No) != B.Yes:
             return
-        failed = []
+        failed, there = [], {id(f): sum(map(bool, f.placed.values())) for f in involved}
         for path, found in chosen.items():
             shared = any(p != path and p.parent == path.parent and p.stem.lower() == path.stem.lower()
                          for p in found.files)       # "Movie.mp4" goes, "Movie.mkv" still needs "Movie.eng.srt"
@@ -590,8 +595,13 @@ class CheckupWindow(QDialog):
                 continue
             for s in subtitles:
                 self._bin(s)
-            found.forget(path)
+            for f in self.found.values():        # (a movie can be on several pages)
+                f.forget(path)
+        self.found = {k: f for k, f in self.found.items() if f.id or f.twice or f.unknown or f.silent}
         self._fill()
+        emptier = [f for f in involved if f.id and sum(map(bool, f.placed.values())) < there[id(f)]]
+        if emptier:                              # an episode without any file left is missing now
+            self._look_again([(f, (f.name, f.id)) for f in emptier])
         if failed:
             QMessageBox.warning(self, "Move to Recycle Bin",
                                 "These files could not be moved to the Recycle Bin, so they were left alone (network "

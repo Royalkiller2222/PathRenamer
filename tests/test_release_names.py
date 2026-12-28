@@ -252,6 +252,9 @@ def test_numbers_that_only_look_like_episodes():
     ("/m/Harbor Lights (2002) {imdb-tt1160419}/Harbor Lights (2002) {tmdb-438631} {edition-IMAX}.mkv", "movie",
      {"imdb": "tt1160419", "tmdb": 438631}),
     ("/m/Harbor.Lights.2002.tt1160419.1080p.mkv", "movie", {"imdb": "tt1160419"}),
+    # In an episode's own name the IMDb number is often the episode's, not the show's
+    ("/tv/Harbor Lights (2002)/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {}),
+    ("/tv/Harbor Lights (2002) [imdbid=tt0386676]/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {"imdb": "tt0386676"}),
 ])
 def test_numbers_in_databases_are_no_part_of_the_title(path, kind, ids):
     g = analyse_path(path, kind)
