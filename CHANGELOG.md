@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0
 
 - **Test Subtitles** (the ▶ button above the preview, Ctrl+T, or double-click a
   file in the list) replaces Fix Subtitle Timing. The window now tells you by
@@ -33,6 +33,9 @@
 - Website: guides about missing episodes, subtitles out of sync, Plex without
   TheTVDB, anime, subtitle names and movie editions.
 - Right-click in the file list: Test Subtitles, Show in Folder, Remove.
+- Long file names in the preview wrap at their dots and dashes; before, the
+  Classic style cut them off in narrow columns. The Simple layout shows how many
+  subtitles a file has (their names when you hover).
 - Fixed: closing the video window, or jumping around in a video, could freeze
   PathRenamer.
 

@@ -7,7 +7,20 @@ PathRenamer renames your TV shows, movies and anime so Plex, Jellyfin, Emby and 
 Preview of the app
 
 <p align="center">
-  <img width="1384" height="889" alt="PathRenamer app preview" src="https://github.com/user-attachments/assets/5d9ce955-59cc-47cd-9619-9706c7972dda" />
+  <img width="1280" alt="PathRenamer app preview" src="website/static/img/app-dark.webp" />
+</p>
+
+Tells you whether the subtitles fit, and fixes them with one click:
+
+<p align="center">
+  <img width="900" alt="The Test Subtitles window: the subtitles come 7.5 seconds too early" src="website/static/img/app-subtitles.webp" /><br>
+  <sub>Film: <a href="https://mango.blender.org/">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></sub>
+</p>
+
+Finds the episodes you don't have:
+
+<p align="center">
+  <img width="900" alt="The Check My Library window with missing episodes" src="website/static/img/app-library.webp" />
 </p>
 
 Shows similar results! Max 10.

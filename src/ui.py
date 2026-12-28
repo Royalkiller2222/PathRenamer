@@ -1,6 +1,7 @@
 """Small helpers that several windows use."""
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -47,25 +48,30 @@ class BackgroundJobs(QObject):
                 raise
 
 
+def breakable(text):
+    """The text with places where a line may end inside long names: after dots,
+    dashes and the like ("Show.S01E01.1080p.WEB-GRP.mkv" has no spaces)."""
+    return re.sub(r"(?<=\w\w)[._\-/\\](?=\w)|\w{18}(?=\w)", lambda m: m.group() + "\u200b", text)      # (not in "H.264")
+
+
 class WrapDelegate(QStyledItemDelegate):
-    """Rows tall enough for every wrapped line plus the cell padding, so the
-    last line is never cut to "…"."""
+    """Long texts are wrapped, also names without spaces, in rows tall enough
+    for every line, so nothing is ever cut off."""
     def room(self, index):
         """The width for the text: the column without padding and margins."""
         return self.parent().columnWidth(index.column()) - 34
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = breakable(option.text)
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)
         width = self.room(index)
         text = index.data() or ""
         if width > 20 and text:
-            fm = option.fontMetrics
-            # Qt breaks at spaces and, for long words such as paths, anywhere:
-            # measure both ways and keep the taller
-            needed = max(fm.boundingRect(0, 0, width, 100000, int(flags), text).height()
-                         for flags in (Qt.TextFlag.TextWordWrap,
-                                       Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere))
-            size.setHeight(max(size.height(), needed + 12))
+            needed = option.fontMetrics.boundingRect(0, 0, width, 100000, int(Qt.TextFlag.TextWordWrap), breakable(text))
+            size.setHeight(max(size.height(), needed.height() + 12))
         return size
 
 

@@ -200,3 +200,25 @@ def test_presets_save_and_apply(main, make_window, tmp_path):
     w._fill_presets_menu()
     texts = [a.text() for a in w.presets_menu.actions()]
     assert "Use “Plex movies”" in texts and "Save Current Settings as Preset…" in texts
+
+
+@pytest.mark.parametrize("layout", ["modern", "classic"])
+def test_long_names_are_never_cut(main, make_window, qapp, tmp_path, layout):
+    """A name without spaces wraps at its dots and dashes, and the row is tall enough."""
+    from PyQt6.QtCore import Qt
+    from ui import breakable
+    name = "An.Extremely.Long.Release.Name.That.Goes.On.And.On.2016.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-SOMEGROUP.mkv"
+    w = make_window(layout=layout)
+    w.resize(1100, 720)
+    w.show()
+    _preview(main, w, make_files(tmp_path / "dl", name, "x" * 90 + " (2001).mkv"))
+    qapp.processEvents()
+    table = w.table
+    for row in range(2):
+        text, width = table.item(row, 0).text(), table.columnWidth(0) - 34
+        fm = table.fontMetrics()
+        assert max(fm.horizontalAdvance(part) for part in breakable(text).replace("\u200b", " ").split()) <= width
+        needed = fm.boundingRect(0, 0, width, 100000, int(Qt.TextFlag.TextWordWrap), breakable(text)).height()
+        assert needed > 2 * fm.height() and table.rowHeight(row) >= needed
+    assert table.item(0, 0).text() == name               # only the picture of it has the extra places
+    assert breakable("Dune (2021) 1080p H.264 5.1") == "Dune (2021) 1080p H.264 5.1"

@@ -767,8 +767,8 @@ class SettingsDialog(QDialog):
         self.server_auto.setChecked(bool(self.cfg.get("plex_auto_scan")))
         g2.addRow(self.server_auto)
         g2.addRow("", _note_label("Only the folders that changed are scanned, so new episodes show up in "
-                                  "seconds, also in apps like Plezy. Tools → Scan Media Server Now works "
-                                  "without Pro."))
+                                  "seconds, also in apps like Plezy. Tools → Scan Media Server Now does it "
+                                  "at any time."))
         L.addWidget(grp2)
         L.addStretch()
         return w
@@ -877,8 +877,8 @@ class SettingsDialog(QDialog):
         self.pro_status.setWordWrap(True)
         self.pro_status.setStyleSheet("font-weight:600")
         gl.addWidget(self.pro_status)
-        gl.addWidget(_note_label("Renaming by hand stays free, forever. Pro adds what PathRenamer does on "
-                                 "its own:\n• " + "\n• ".join(PRO_FEATURES.values())))
+        gl.addWidget(_note_label("Pro pays for what costs money to run:\n• " + "\n• ".join(PRO_FEATURES.values())
+                                 + "\nEverything else is free, forever."))
 
         self.pro_key_box = QWidget()
         kl = QVBoxLayout(self.pro_key_box)
@@ -1178,8 +1178,8 @@ class SettingsDialog(QDialog):
         cfg_save(self.cfg)
         if trial:
             QMessageBox.information(self, "PathRenamer Pro",
-                                    "Your free 14-day Pro trial has started. Enjoy the automation!\n\n"
-                                    "Renaming by hand stays free after the trial.")
+                                    "Your free 14-day Pro trial has started: from now on, missing subtitles are "
+                                    "downloaded after every rename.\n\nEverything else stays free after the trial.")
         self.accept()
 
     def _language_names(self):
@@ -1361,16 +1361,7 @@ class RenameTable(QTableWidget):
             detected += f"\n{c.reason}"
 
         sub_count = len(c.subtitles) if hasattr(c, "subtitles") and c.subtitles else 0
-        if self._modern:
-            sub_text = f"{sub_count} subtitle{'s' if sub_count != 1 else ''}" if sub_count else "—"
-        elif sub_count > 0:
-            sub_names = ", ".join(s.name for s, _ in c.subtitles[:5])
-            if sub_count > 5:
-                sub_text = f"{sub_names} +{sub_count-5} more"
-            else:
-                sub_text = sub_names
-        else:
-            sub_text = "None"
+        sub_text = f"{sub_count} subtitle{'s' if sub_count != 1 else ''}" if sub_count else "—" if self._modern else "None"
         # Hovering the Subtitles cell shows where each subtitle goes
         sub_tip = "\n".join(f"{s.name}  →  {Path(d).name}" for s, d in c.subtitles) if sub_count else ""
 
