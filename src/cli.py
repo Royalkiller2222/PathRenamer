@@ -311,7 +311,7 @@ class Watcher:
         self.clock = clock
         self.lic = License(cfg)
         self.renamer = Renamer(RenameHistory(HISTORY_PATH))
-        self.engine = make_engine(cfg)
+        self.anidb = core.AniDBClient()          # (its long lists stay in memory)
         self.stop = threading.Event()
         self._next_house = 0.0
         self._next_update = 0.0
@@ -334,7 +334,9 @@ class Watcher:
         files = [p for p in paths if p.exists()]
         if not files:
             return
-        for kind, dst, cands in match(files, self.cfg, self.chosen, self.to, self.engine):
+        # A new engine every time: this runs for weeks, and a list of episodes
+        # from last week doesn't have this week's
+        for kind, dst, cands in match(files, self.cfg, self.chosen, self.to, make_engine(self.cfg, self.anidb)):
             allowed = self.rename
             sure = [c for c in cands if allowed and dst and verdict(c)[0] == "ok"
                     and c.source.suffix.lower() not in SUB_EXT]

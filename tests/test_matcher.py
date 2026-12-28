@@ -297,3 +297,52 @@ def test_files_with_different_numbers_are_different_shows():
                dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22}))
     files = [Path("a/Galaxy Patrol {tvdb-11}/S01E01.mkv"), Path("b/Galaxy Patrol {tvdb-22}/S01E01.mkv")]
     assert len(e.plan(files, "tv")) == 2 and [e.match(f, "tv").year for f in files] == ["1978", "2004"]
+
+
+# ── answers don't stay forever ───────────────────────────────────────
+@pytest.mark.parametrize("make", [core.TVMazeClient, core.CinemetaClient, lambda: core.TMDBClient("key"),
+                                  lambda: core.TVDBClient("key")])
+def test_answers_are_kept_for_an_hour(monkeypatch, make):
+    """PathRenamer can run for weeks: a new episode must be found without a restart."""
+    now, asked = [1000.0], []
+
+    class Session:
+        def get(self, url, **kw):
+            asked.append(url)
+            return FakeResponse(json={"answer": len(asked)})
+
+        def post(self, url, **kw):
+            return FakeResponse(json={"data": {"token": "t"}})
+    monkeypatch.setattr(core.Recent, "clock", staticmethod(lambda: now[0]))
+    client = make()
+    client.s = Session()
+    assert [client._get("/shows/1") for _ in range(3)] == [{"answer": 1}] * 3
+    now[0] += 3601
+    assert client._get("/shows/1") == {"answer": 2} and len(asked) == 2
+    now[0] += 7201
+    client._get("/shows/2")
+    assert len(client._cache) == 1               # old answers don't pile up
+
+
+def test_the_lists_of_anime_are_read_again(monkeypatch, tmp_path):
+    names = tmp_path / "titles.xml.gz"
+    monkeypatch.setattr(core, "TITLES_CACHE", names)
+    monkeypatch.setattr(core, "SEASONS_CACHE", tmp_path / "seasons.xml.gz")
+    monkeypatch.setattr(core, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(core.requests, "get", lambda *a, **k: FakeResponse(500))
+    now = [2_000_000_000.0]
+    monkeypatch.setattr(core.time, "time", lambda: now[0])
+
+    def write(*titles):
+        xml = "".join(f'<anime aid="{i}"><title type="main">{t}</title></anime>' for i, t in enumerate(titles, 1))
+        names.write_bytes(gzip.compress(f"<animetitles>{xml}</animetitles>".encode()))
+    a = core.AniDBClient()
+    assert a._find("Galaxy Patrol") == []        # no connection yet
+    write("Galaxy Patrol")
+    assert a._find("Galaxy Patrol") == []        # (doesn't try again at once)
+    now[0] += 3601
+    assert a._find("Galaxy Patrol") == [1]
+    write("Galaxy Patrol", "Harbor Lights")
+    assert a._find("Harbor Lights") == []
+    now[0] += 86401
+    assert a._find("Harbor Lights") == [2]

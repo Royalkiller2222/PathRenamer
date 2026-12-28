@@ -19,7 +19,7 @@ import library
 from core import SUB_EXT, find_subtitle_siblings
 from opensubs import parse_languages
 from themes import THEMES
-from ui import WrapDelegate, show_in_folder
+from ui import BackgroundJobs, WrapDelegate, show_in_folder
 
 log = logging.getLogger("PathRenamer")
 
@@ -117,6 +117,8 @@ class CheckupWindow(QDialog):
         self.found = {}                          # key -> Found, in the order they were found
         self.extra = []                          # folders added here: [(kind, folder)]
         self._started = False
+        self._looking = False                    # one show is looked up again
+        self.jobs = BackgroundJobs(self)
         self.setWindowTitle("Check My Library")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         room = self.screen().availableSize()
@@ -270,10 +272,10 @@ class CheckupWindow(QDialog):
 
     # ── the check-up ─────────────────────────────────────────────────
     def running(self):
-        return self._clock.isActive()
+        return self._clock.isActive() or self._looking
 
     def _start_or_stop(self):
-        if self.running():
+        if self._clock.isActive():
             self.check.stop()
             self._ended("Stopped. ")
         else:
@@ -475,15 +477,16 @@ class CheckupWindow(QDialog):
     def _update_buttons(self):
         tree, rows, done = self.tabs.currentWidget(), self._rows(), not self.running()
         some = any(tree.topLevelItem(i).data(0, DATA) for i in range(tree.topLevelItemCount()))
-        self.btn_check.setText("Check Now" if done else "Stop")
-        self.btn_check.setEnabled(not done or any(box.isChecked() for box, _, _ in self.folder_boxes))
+        self.btn_check.setText("Stop" if self._clock.isActive() else "Check Now")
+        self.btn_check.setEnabled(self._clock.isActive() or (done and any(box.isChecked()
+                                                                          for box, _, _ in self.folder_boxes)))
         for w in (self.with_subtitles, self.btn_folder, *(box for box, _, _ in self.folder_boxes)):
             w.setEnabled(done)
         self.btn_copy.setEnabled(some)
         self.btn_save.setEnabled(some)
         self.btn_folder_open.setEnabled(len(rows) == 1)
         self.whole.setVisible(tree is self.missing)
-        for b, shown, ok in ((self.btn_bin, tree is self.twice, any(isinstance(w, Path) for _, w in rows)),
+        for b, shown, ok in ((self.btn_bin, tree is self.twice, done and any(isinstance(w, Path) for _, w in rows)),
                              (self.btn_choose, tree is self.unknown and self.choose is not None,
                               done and len(rows) == 1 and rows[0][0].kind != "movie" and rows[0][0].id is None),
                              (self.btn_list, tree in (self.unknown, self.silent) and self.put_in_list is not None, some),
@@ -540,52 +543,52 @@ class CheckupWindow(QDialog):
         self.test_subtitles([p for _, p in self._files()])
 
     def _choose(self):
-        found = self._rows()[0][0]
-        if not self.choose(found, self.check.engine):
+        """The user says which show a folder is; then its episodes are looked at."""
+        found, check = self._rows()[0][0], self.check
+        if not self.choose(found, check.engine):
             return
-        self.found = {k: f for k, f in self.found.items() if f is not found}
-        self.status.setText(f"Looking up {found.name}…")
-        check = self.check
-        self._clock.start()
 
-        def work():
-            try:
-                for f in check.again(found):
-                    self._found.emit(check, f)
-            except Exception as e:
-                log.exception("Looking at a show again failed")
-                check.problem = str(e)
-            try:
-                self._found.emit(check, None)
-            except RuntimeError:
-                pass
-        threading.Thread(target=work, daemon=True).start()
+        def done(again, error):
+            self._looking = False
+            if error is None:
+                self.found = {k: f for k, f in self.found.items() if f is not found}
+                for f in again:
+                    self._keep(f)
+            self._ended()
+            if error is not None:
+                self.status.setText(f"{found.name} couldn't be looked up: {error}")
+        self._looking = True
+        self.status.setText(f"Looking up {found.name}…")
+        self._update_buttons()
+        self.jobs.run(lambda: check.again(found), done)
 
     def _to_bin(self):
         """Only the copies the user chose, and only into the Recycle Bin."""
-        chosen = [(f, p) for f, p in self._rows() if isinstance(p, Path)]
-        left = {id(c): [p for p in c.files if p not in {x for _, x in chosen}] for f, _ in chosen for c in f.twice}
-        warning = "" if all(left.values()) else "\n\nThis includes every copy of an episode or movie."
-        names = "\n".join(p.name for _, p in chosen[:12]) + ("\n…" if len(chosen) > 12 else "")
+        chosen = {}                              # file -> its show or movie; the parts of a video go together
+        for found, path in self._rows():
+            if isinstance(path, Path):
+                chosen.update(dict.fromkeys(library.parts_of(path, found.files), found))
+        lost = [name for f in {id(f): f for f in chosen.values()}.values() for name in f.lost_without(chosen)]
+        warning = "" if not lost else ("\n\nAfter this you no longer have " + ", ".join(lost[:5])
+                                       + (f" and {len(lost) - 5} more" if len(lost) > 5 else "") + ".")
+        names = "\n".join(p.name for p in list(chosen)[:12]) + ("\n…" if len(chosen) > 12 else "")
         B = QMessageBox.StandardButton
         if QMessageBox.question(self, "Move to Recycle Bin",
                                 f"Move {len(chosen)} file{'s' if len(chosen) > 1 else ''} to the Recycle Bin?\n\n{names}"
                                 + warning, B.Yes | B.No, B.No) != B.Yes:
             return
         failed = []
-        for found, path in chosen:
-            subtitles = [s for s in find_subtitle_siblings(path) if s.suffix.lower() in SUB_EXT
-                         and s.stem.lower().startswith(path.stem.lower())]
+        for path, found in chosen.items():
+            shared = any(p != path and p.parent == path.parent and p.stem.lower() == path.stem.lower()
+                         for p in found.files)       # "Movie.mp4" goes, "Movie.mkv" still needs "Movie.eng.srt"
+            subtitles = [] if shared else [s for s in find_subtitle_siblings(path) if s.suffix.lower() in SUB_EXT
+                                           and s.stem.lower().startswith(path.stem.lower())]
             if not self._bin(path):
                 failed.append(path.name)
                 continue
             for s in subtitles:
                 self._bin(s)
-            found.files = [p for p in found.files if p != path]
-            for c in list(found.twice):
-                c.files = [p for p in c.files if p != path]
-                if len(c.files) < 2:
-                    found.twice.remove(c)
+            found.forget(path)
         self._fill()
         if failed:
             QMessageBox.warning(self, "Move to Recycle Bin",

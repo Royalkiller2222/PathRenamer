@@ -8,7 +8,7 @@ import cli
 import core
 import licensing
 import updates
-from conftest import FakeResponse, FakeSession, ended_trial, make_files
+from conftest import FakeResponse, FakeSession, ended_trial, fake_maze, make_files
 from licensing import POLAR_API
 
 
@@ -163,6 +163,20 @@ def test_subtitles_after_renaming_start_the_trial(home, capsys, monkeypatch):
     _watcher(home).start_trial_if_needed()
     assert "14-day Pro trial has started" in capsys.readouterr().out
     assert licensing.License(core.cfg_load()).trial_active()        # saved
+
+
+def test_watching_for_weeks_learns_new_episodes(home, monkeypatch):
+    """The list of episodes from last week doesn't have this week's."""
+    show = dict(name="Harbor Lights", id=1, year=2024, episodes=[(1, 1, "Pilot", "2024-01-05")])
+    monkeypatch.setattr(cli, "make_engine", lambda cfg, anidb=None: core.MatchEngine(cfg, tvmaze=fake_maze(show)))
+    w = _watcher(home)
+    for n, title in ((1, "Pilot"), (2, "The Storm")):
+        if n > 1:
+            show["episodes"].append((1, n, title, "2024-01-12"))
+        video = make_files(home / "dl", f"Harbor.Lights.S01E{n:02d}.720p.WEB.mkv")[0]
+        video.write_bytes(b"video")
+        w.handle([video])
+        assert [f.name for f in (home / "tv").rglob(f"*S01E{n:02d}*")] == [f"Harbor Lights S01E{n:02d} - {title}.mkv"]
 
 
 def test_watch_stops_cleanly(home, monkeypatch):

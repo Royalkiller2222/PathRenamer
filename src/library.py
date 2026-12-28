@@ -4,6 +4,7 @@ twice, which files can't be recognized, and which videos have no subtitles.
 It only looks. Nothing is renamed, moved or deleted here. No Qt either: the
 window (checkup.py) and the command line (pathrenamer check) both use it.
 """
+import copy
 import datetime
 import json
 import logging
@@ -43,6 +44,16 @@ def runs(numbers) -> str:
     return ", ".join(f"{a}" if a == b else f"{a}, {b}" if b == a + 1 else f"{a}–{b}" for a, b in out)
 
 
+def parts_of(path, files) -> List[Path]:
+    """All files of a video that comes in parts ("Movie - cd1", "Movie - cd2"),
+    or only itself."""
+    if not _PART.search(path.stem):
+        return [path]
+    name = _PART.sub("", path.stem).lower()
+    return sorted(f for f in files if f.parent == path.parent and _PART.search(f.stem)
+                  and _PART.sub("", f.stem).lower() == name)
+
+
 # ── what was found ───────────────────────────────────────────────────────────
 @dataclass
 class Season:
@@ -76,6 +87,7 @@ class Found:
     id: Optional[Tuple[str, object]] = None    # (database, number)
     folder: Optional[Path] = None
     files: List[Path] = field(default_factory=list)
+    placed: Dict[Tuple[int, int], List[Path]] = field(default_factory=dict)      # (season, number) -> its files
     there: int = 0                             # its episodes in the library,
     total: int = 0                             # and all that have aired
     absolute: bool = False                     # its episodes are counted 1, 2, 3 … without seasons
@@ -106,6 +118,20 @@ class Found:
         if self.key in hidden:
             return []
         return [s for s in self.seasons if f"{self.key}:{s.number}" not in hidden and (whole or not s.whole)]
+
+    def lost_without(self, files):
+        """What no other file has: ["The Office S02E05"]."""
+        files = set(files)
+        if not self.placed:                    # a movie
+            return [c.name for c in self.twice if files.issuperset(c.files)]
+        return [f"{self.name} {self.tag(*spot)}" for spot, its in sorted(self.placed.items())
+                if its and files.issuperset(its)]
+
+    def forget(self, file):
+        """This file isn't there any more."""
+        for its in (self.files, self.silent, *self.placed.values(), *(c.files for c in self.twice)):
+            its[:] = [f for f in its if f != file]
+        self.twice = [c for c in self.twice if len(c.files) > 1]
 
 
 # ── answers kept on disk ─────────────────────────────────────────────────────
@@ -343,6 +369,7 @@ class LibraryCheck:
                 there[spot].append(f)
             if not any(p[i] for p in placed) and episodes and clue.season != 0:
                 out.unknown.append((f, self._why_unknown(title, clue)))
+        out.placed = {spot: list(dict.fromkeys(files)) for spot, files in there.items()}
         self._missing(out, episodes, [other for i, (other, _) in enumerate(lists) if i != best], there)
         self._twice(out, there)
         if self.languages:
@@ -456,8 +483,10 @@ class LibraryCheck:
         """Look at one show again, after the user said which one it is."""
         for old in [k for k, (_, files) in self._known.items() if {f for f, _, _ in files} & set(found.files)]:
             del self._known[old]
+        look = copy.copy(self)                 # this one may have been stopped, and has counted the show already
+        look.stopped = False
         folder = found.folder or found.files[0].parent
-        return list(self._shows(found.kind, None if found.folder else folder, folder, found.files))
+        return list(look._shows(found.kind, None if found.folder else folder, folder, found.files))
 
     def quality(self, path):
         """(lines of the picture, bytes): what makes one copy better than another."""
@@ -500,11 +529,11 @@ class LibraryCheck:
                 yield Found("movie", g.title or f.stem, str(g.year or ""), None, f.parent, [f], matches=matches,
                             unknown=[(f, problem)] if problem else [], silent=silent)
         for (_, year, edition, _), files in sorted(copies.items(), key=lambda c: str(c[0])):
-            files = self._copies(files)
-            if len(files) > 1:
-                g = self.engine.guess(files[0], "movie")
+            best = self._copies(files)
+            if len(best) > 1:
+                g = self.engine.guess(best[0], "movie")
                 name = f"{g.title} ({year})" + (f" {edition}" if edition else "")
-                yield Found("movie", g.title, str(year), None, files[0].parent, files, twice=[Copies(name, files)])
+                yield Found("movie", g.title, str(year), None, best[0].parent, files, twice=[Copies(name, best)])
 
     # ── subtitles ──
     def _silent(self, videos):

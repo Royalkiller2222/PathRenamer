@@ -26,5 +26,6 @@ It only looks. Nothing is renamed, moved or deleted until you click a button for
 - Absolute order writes `Season 01/One Piece S01E1071`, which Plex, Jellyfin, Emby and Kodi can read.
 - Long file names in the preview wrap instead of being cut off.
 - Fixed: closing the video window could freeze PathRenamer.
+- Fixed: a Docker watch folder that had been running for weeks didn't recognize newly aired episodes.
 
 All of this is free. Install with **PathRenamer-Setup-1.11.0.exe**, or click **Update to 1.11.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.

@@ -866,6 +866,30 @@ def _title_score(query: str, candidate: str) -> float:
     return 0.4 * fuzz.token_set_ratio(q, c) + 0.6 * fuzz.token_sort_ratio(q, c)
 
 # ═══════════════════════════════════════════════════════════════════
+#  ANSWERS OF THE DATABASES
+# ═══════════════════════════════════════════════════════════════════
+class Recent(dict):
+    """What a database answered, kept for an hour: the files of a season ask the
+    same things. Not longer, because PathRenamer can run for weeks, and new
+    episodes come out."""
+    KEEP = 3600
+    clock = staticmethod(time.time)
+
+    def __setitem__(self, question, answer):
+        now = self.clock()
+        for old, (until, _) in list(self.items()):
+            if until + self.KEEP < now:              # (long gone: another thread may be reading the others)
+                self.pop(old, None)
+        super().__setitem__(question, (now + self.KEEP, answer))
+
+    def __getitem__(self, question):
+        return super().__getitem__(question)[1]
+
+    def __contains__(self, question):
+        return super().__contains__(question) and super().__getitem__(question)[0] > self.clock()
+
+
+# ═══════════════════════════════════════════════════════════════════
 #  API: TMDB
 # ═══════════════════════════════════════════════════════════════════
 class TMDBClient:
@@ -874,7 +898,7 @@ class TMDBClient:
         self.key = key
         self.s = requests.Session()
         self.s.params = {"api_key": key, "language": "en-US"}
-        self._cache = {}
+        self._cache = Recent()
     def _get(self, ep, **p):
         question = (ep, tuple(sorted((k, str(v)) for k, v in p.items())))
         if question in self._cache:
@@ -938,7 +962,7 @@ class CinemetaClient:
     name = "cinemeta"
     def __init__(self):
         self.s = requests.Session()
-        self._cache = {}
+        self._cache = Recent()
     def _get(self, ep):
         if ep in self._cache:
             return self._cache[ep]
@@ -1005,7 +1029,7 @@ class TVMazeClient:
     kinds = ("tv",)
     def __init__(self):
         self.s = requests.Session()
-        self._cache = {}             # answers already fetched (a season pack asks the same things)
+        self._cache = Recent()
     def _get(self, ep, **p):
         key = (ep, tuple(sorted((k, str(v)) for k, v in p.items())))
         if key in self._cache:
@@ -1153,7 +1177,7 @@ class TVDBClient:
         self.api_key, self.pin = (api_key or "").strip(), (pin or "").strip()
         self.s = session or requests.Session()
         self.timeout = timeout
-        self._cache = {}
+        self._cache = Recent()
 
     def _token(self, fresh=False):
         key = (self.api_key, self.pin)
@@ -1344,14 +1368,17 @@ class AniDBClient:
     kinds = ("tv",)
     last_resort = True               # asked for shows only when the others know nothing
     def __init__(self):
-        self._names, self._ids, self._episodes = None, {}, {}      # id -> names; bare name -> ids
+        self._names, self._ids, self._episodes = {}, {}, {}       # id -> names; bare name -> ids
         self._seasons = None                                      # id -> (ids elsewhere, Part)
+        self._until = 0.0                                         # when the lists are read again
     def _ensure(self):
-        if self._names is not None: return
-        self._names = {}
+        """Reads the lists, and again every day: PathRenamer can run for weeks."""
+        if time.time() < self._until: return
         root = _weekly(TITLES_CACHE, "https://anidb.net/api/anime-titles.xml.gz",
                        **{"User-Agent": f"Mozilla/5.0 PathRenamer/{APP_VERSION}"})
+        self._until = time.time() + (86400 if root is not None else 3600)
         if root is None: return
+        all_names, all_ids = {}, {}
         LANG = "{http://www.w3.org/XML/1998/namespace}lang"
         for anime in root.findall("anime"):
             try: aid = int(anime.get("aid", "0"))
@@ -1360,9 +1387,10 @@ class AniDBClient:
                 return (not (t.get(LANG) == "en" and t.get("type") == "official"), t.get("type") != "main",
                         t.get(LANG) != "en")
             titles = [t for t in sorted(anime.findall("title"), key=order) if t.text and t.get("type") != "short"]
-            self._names[aid] = list(dict.fromkeys(t.text.strip() for t in titles))
-            for n in self._names[aid]:
-                self._ids.setdefault(_bare(n), []).append(aid)
+            all_names[aid] = list(dict.fromkeys(t.text.strip() for t in titles))
+            for n in all_names[aid]:
+                all_ids.setdefault(_bare(n), []).append(aid)
+        self._names, self._ids, self._episodes, self._seasons = all_names, all_ids, {}, None
     def _find(self, text):
         """Ids of the anime with this name (or nearly: a typo)."""
         self._ensure()
@@ -1377,7 +1405,7 @@ class AniDBClient:
     def other_names(self, text):
         return [n for aid in self._find(text)[:2] for n in self._names[aid] if n != text and n.isascii()][:4]
     def aliases(self, t):
-        return [n for aid in self._ids.get(_bare(t.name), [])[:2] for n in self._names[aid]] if self._names else []
+        return [n for aid in self._ids.get(_bare(t.name), [])[:2] for n in self._names[aid]]
     def titles(self, kind, text):
         found = [self.title_by_id(aid, kind) for aid in self._find(text)[:5]]
         # (a title without any id elsewhere: nothing says whether it is a movie)

@@ -140,11 +140,57 @@ def test_copies_go_to_the_recycle_bin_only_when_asked(window, monkeypatch, media
     choose(d, 1, "Old Film (1939) 720p.mkv")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.No)
     d.btn_bin.click()
-    assert gone == [] and "Move 1 file to the Recycle Bin?" in asked[0] and "every copy" not in asked[0]
+    assert gone == [] and "Move 1 file to the Recycle Bin?" in asked[0] and "no longer" not in asked[0]
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.Yes)
     d.btn_bin.click()
     assert gone == ["Old Film (1939) 720p.mkv", "Old Film (1939) 720p.eng.srt"]          # with its own subtitles
     assert rows(d.twice)[0][0][0] == "Nothing is there twice." and folder.exists()
+
+
+@pytest.fixture
+def bin_(window, qapp, monkeypatch):
+    """bin_(files to add, text of a row): what goes to the Recycle Bin, and what was asked before."""
+    from PyQt6.QtWidgets import QMessageBox
+    import checkup
+    _, d = window
+
+    def put(folder, files, *texts):
+        gone, asked = [], []
+        monkeypatch.setattr(checkup.CheckupWindow, "_bin", staticmethod(lambda p: gone.append(p.name) or True))
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.Yes)
+        make_files(folder, *files)
+        d.btn_check.click()
+        assert wait_until(qapp, lambda: not d.running(), 20)
+        choose(d, 1, *texts)
+        d.btn_bin.click()
+        return gone, asked[0]
+    return put
+
+
+def test_it_says_when_an_episode_would_be_gone(bin_, media):
+    double = "Harbor Lights S01E02-E03.mkv"
+    gone, asked = bin_(media / "tv/Harbor Lights/Season 01", [double], double)
+    assert gone == [double] and asked.endswith("After this you no longer have Harbor Lights S01E03.")
+
+
+def test_no_warning_while_another_file_has_the_episode(bin_, media):
+    gone, asked = bin_(media / "tv/Harbor Lights/Season 01", ["Harbor Lights S01E01-E02.mkv"], "S01E01.mkv", "S01E02.mkv")
+    assert gone == ["Harbor Lights S01E01.mkv", "Harbor Lights S01E02.mkv"] and "no longer have" not in asked
+
+
+def test_a_subtitle_stays_while_another_copy_uses_it(bin_, media):
+    gone, asked = bin_(media / "movies/Old Film (1939)", ["Old Film (1939) 720p.mp4"], "720p.mp4")
+    assert gone == ["Old Film (1939) 720p.mp4"] and "no longer have" not in asked
+    gone, asked = bin_(media / "movies/Old Film (1939)", [], "720p.mp4", "720p.mkv", "1080p.mkv")
+    assert sorted(gone) == ["Old Film (1939) 1080p.mkv", "Old Film (1939) 720p.eng.srt", "Old Film (1939) 720p.mkv",
+                            "Old Film (1939) 720p.mp4"]
+    assert asked.endswith("After this you no longer have Old Film (1939).")
+
+
+def test_the_parts_of_a_video_go_together(bin_, media):
+    parts = [f"Old Film (1939) - cd{n}.avi" for n in (1, 2)]
+    gone, asked = bin_(media / "movies/Old Film (1939)", parts, "cd1.avi")
+    assert gone == parts and "Move 2 files" in asked
 
 
 def test_a_drive_without_a_recycle_bin_keeps_the_file(window, monkeypatch):
@@ -192,6 +238,30 @@ def test_stopping_and_starting_again(window, qapp, monkeypatch):
     go.set()
     wait_until(qapp, lambda: False, 0.3)
     assert d.found == {} and d.btn_check.text() == "Check Now"
+
+
+def test_naming_a_show_after_stopping(window, main, qapp, monkeypatch):
+    """What was found before Stop can still be worked with."""
+    import threading
+    w, d = window
+    go = threading.Event()
+    d.btn_check.click()
+    monkeypatch.setattr(library.LibraryCheck, "_movies", lambda self, files: [] if go.wait(10) else [])       # still busy
+    assert wait_until(qapp, lambda: any("Something Else" in r[0][0] for r in rows(d.unknown)), 20)
+    d.btn_check.click()
+    assert not d.running()
+
+    def pick(found, engine):
+        m = {"title": "Harbor Lights", "src": "tvmaze", "id": 1}
+        engine.remember(found.files[0], found.kind, m["title"], (m["src"], m["id"]))
+        return True
+    d.choose = pick
+    choose(d, 2, "Something Else")
+    d.btn_choose.click()
+    assert wait_until(qapp, lambda: not d.running(), 10)
+    go.set()
+    assert not any("Something Else" in r[0][0] for r in rows(d.unknown))
+    assert d.status.text().startswith("Checked 3 shows")         # (it isn't counted a second time)
 
 
 def test_an_error_is_told_and_no_end_is_missed(window, qapp, monkeypatch):
