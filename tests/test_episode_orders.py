@@ -76,15 +76,17 @@ def test_absolute_order_leaves_specials_alone(tmp_path):
 
 
 def test_absolute_names_are_understood_again(tmp_path):
-    def name(file, order):
+    def name(file, order, picked=(None, None)):
         maze = fake_maze(dict(id=8, name="Harbor Lights", year=2002,
                               episodes=[(s, n, f"Part {s}.{n}") for s in (1, 2) for n in range(1, 15)]))
-        return core.MatchEngine({**core.DEFAULTS, "episode_tv": order}, tvmaze=maze).match(tmp_path / file, "tv")
+        return core.MatchEngine({**core.DEFAULTS, "episode_tv": order}, tvmaze=maze).match_with_override(tmp_path / file, "tv", *picked)
     first = name("Harbor.Lights.S02E03.mkv", "absolute")
     assert first.dest_rel == "Harbor Lights (2002)/Season 01/Harbor Lights S01E17 - Part 2.3.mkv"
     again = name(first.dest_rel, "absolute")
     assert (again.dest_rel, again.season, again.episodes) == (first.dest_rel, 2, [3]) and again.confidence > 0.9
     assert name(first.dest_rel, "aired").confidence < 0.85           # otherwise season 1 has no such episode
+    chosen = name(first.dest_rel, "absolute", ("Harbor Lights", ("tvmaze", 8)))        # also when the user picks the show
+    assert (chosen.dest_rel, chosen.confidence) == (first.dest_rel, 1.0)
 
 
 def test_long_shows_get_numbers_that_sort(tmp_path):

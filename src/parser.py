@@ -1067,8 +1067,10 @@ def _analyse(path, media_type: str) -> Tuple[MediaGuess, str]:
     parts, ids = list(Path(path).parts), {}
     for i in range(len(parts) - 1, max(-1, len(parts) - 4), -1):       # the file, its folder, the show's folder
         parts[i], found = take_ids(parts[i])
-        if i == len(parts) - 1 and media_type != "movie":
+        if media_type != "movie" and i == len(parts) - 1:
             found.pop("imdb", None)            # in an episode's own name it is often the episode's number
+        elif media_type == "movie" and i < len(parts) - 2:
+            found = {}                         # above a movie's folder it is a collection's number
         ids = {**found, **ids}
     f = parse_release_name(parts[-1] if parts else "", media_type)
     g = MediaGuess(raw=f.raw, episode_title=_clean_episode_title(f.episode_title), aired=f.aired, ids=ids)

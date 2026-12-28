@@ -25,7 +25,8 @@
   Command line and Docker: `pathrenamer check`.
 - Names with a show's or movie's number in a database (`{tvdb-73244}`,
   `[tmdbid-438631]`, `{imdb-tt1160419}`, as Sonarr, Radarr, Plex and Jellyfin
-  write them) are matched by it. Before, the number was read as part of the title.
+  write them) are matched by it, also when the number is all there is. Before, the
+  number was read as part of the title.
 - "Season 2024" folders (daily shows) are read as season folders.
 - Absolute order writes one long season 1 ("Season 01/One Piece S01E1071"), the
   form Plex, Jellyfin, Emby and Kodi read. Before, it wrote "One Piece 1071", which

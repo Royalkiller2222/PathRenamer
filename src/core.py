@@ -1598,9 +1598,14 @@ def derive_title_for(path: Path, media_type: str = "tv") -> str:
 
 CHOICES_FILE = _APP_DIR / "choices.json"
 
+def _number_text(ids):
+    """"|tvdb73244": the number in a name, to tell it from the same name with another one."""
+    return next((f"|{db}{ids[db]}" for db in ("tvdb", "imdb", "tmdb", "tvmaze", "anidb") if (ids or {}).get(db)), "")
+
+
 class Choices:
-    """The shows and movies the user picked, by the name in the files, so the
-    same name is matched the same way next time."""
+    """The shows and movies the user picked, by the name in the files (and the
+    database number in it), so the same name is matched the same way next time."""
     def __init__(self, path=None):
         self.path = Path(path or CHOICES_FILE)
         self._all = self._read()
@@ -1611,15 +1616,15 @@ class Choices:
         except (OSError, ValueError):
             return {}
     @staticmethod
-    def _key(kind, title, year):
-        return f"{'movie' if kind == 'movie' else 'tv'}|{title_key(title)}|{year or ''}"
-    def get(self, kind, title, year):
-        found = self._all.get(self._key(kind, title, year)) if title else None
+    def _key(kind, title, year, ids):
+        return f"{'movie' if kind == 'movie' else 'tv'}|{title_key(title)}|{year or ''}{_number_text(ids)}"
+    def get(self, kind, title, year, ids=None):
+        found = self._all.get(self._key(kind, title, year, ids)) if title or ids else None
         return (found["title"], (found["source"], found["id"])) if isinstance(found, dict) and found.get("id") else None
-    def remember(self, kind, title, year, chosen_title, chosen_id):
-        if not title or not chosen_id or not chosen_id[1]:
+    def remember(self, kind, title, year, chosen_title, chosen_id, ids=None):
+        if not (title or ids) or not chosen_id or not chosen_id[1]:
             return
-        key = self._key(kind, title, year)
+        key = self._key(kind, title, year, ids)
         self._all = self._read() or self._all        # (another window or the watch folder may have added some)
         self._all.pop(key, None)
         self._all[key] = {"title": chosen_title, "source": chosen_id[0], "id": chosen_id[1]}
@@ -1668,8 +1673,7 @@ class MatchEngine:
         """The same text for every file of one show (or movie)."""
         g = self.guess(path, media_type)
         bare, country = split_country(g.title)
-        number = next((f"|{db}{g.ids[db]}" for db in ("tvdb", "imdb", "tmdb", "tvmaze", "anidb") if g.ids.get(db)), "")
-        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}{number}"
+        return f"{title_key(bare) or g.title}|{g.year or ''}|{country or ''}{_number_text(g.ids)}"
 
     def plan(self, files, media_type):
         """Files of the same show (or movie) are matched together: ten
@@ -1685,6 +1689,11 @@ class MatchEngine:
     def _clue(self, path, guess):
         return FileClue(guess.season, list(guess.episodes), guess.date, guess,
                         self.cfg.get("episode_match") == "title")
+
+    def _about(self, path, media_type, guess, title):
+        """Clues about one file of a show that is known already."""
+        return Clues(media_type, [title], files=[self._clue(path, guess)],
+                     runs_on=self.cfg.get("episode_tv") == "absolute")
 
     def clues(self, group, media_type):
         """Everything the names of these files (all of one show or movie) say about it."""
@@ -1767,7 +1776,8 @@ class MatchEngine:
 
     def _nothing_found(self, path, media_type):
         """Does the name (and its folders) lead nowhere?"""
-        if not self.guess(path, media_type).title:
+        guess = self.guess(path, media_type)
+        if not guess.title and not guess.ids:
             return True
         best = self.result(path, media_type)[0].best
         return best is None or best.chance < LOOSE
@@ -1885,7 +1895,7 @@ class MatchEngine:
             if by_file:
                 out = self._first(by_file, out)
             guess = self.guess(path, media_type)
-            known = self.choices.get(media_type, guess.title, guess.year)
+            known = self.choices.get(media_type, guess.title, guess.year, guess.ids)
             if known:
                 same = [m for m in out if (m["src"], str(m["id"])) == (known[1][0], str(known[1][1]))]
                 t = None if same else self._title(known[1], media_type, known[0])
@@ -1915,7 +1925,7 @@ class MatchEngine:
     def remember(self, path, media_type, title, chosen_id):
         """The user says what this file's name stands for."""
         guess = self.guess(path, media_type)
-        self.choices.remember(media_type, guess.title, guess.year, title, chosen_id)
+        self.choices.remember(media_type, guess.title, guess.year, title, chosen_id, guess.ids)
 
     def to_ask_about(self, files, media_type):
         """[(name, files)]: one entry per show or movie. Extras go with their
@@ -2006,14 +2016,16 @@ class MatchEngine:
                         audio_channels = audio_channels or info.audio_channels
 
             tags = (video_codec, audio_codec, audio_channels, media_source, resolution)
-            by_file = None if title or selected_title else self.by_fingerprint(path, media_type)
-            if not title and not selected_title and not by_file:
+            # A name can also be just a number: "{tvdb-73244}/S01E03.mkv"
+            numbered = not title and guess.ids and not self._nothing_found(path, media_type)
+            by_file = None if title or selected_title or numbered else self.by_fingerprint(path, media_type)
+            if not title and not selected_title and not by_file and not numbered:
                 return Candidate(path, path.name, media_type, 0.0,
                                  error="No title found in the file or folder name")
 
             # Which show or movie: picked by the user now, or before, or the best match
             found, chance, reason, episode, others = None, 0.0, "", None, []
-            known = None if selected_title or selected_id else self.choices.get(media_type, title, guess.year)
+            known = None if selected_title or selected_id else self.choices.get(media_type, title, guess.year, guess.ids)
             if selected_title or selected_id or known:
                 chosen_title, chosen_id = known or (selected_title or title, selected_id)
                 found, chance = self._title(chosen_id, media_type, chosen_title), 1.0
@@ -2021,15 +2033,15 @@ class MatchEngine:
                 what = "movie" if media_type == "movie" else "show"
                 reason = f"You chose this {what}" + (" before" if known else "")
                 if media_type != "movie":
-                    episode = self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
-            elif title and self.matcher.covers(media_type):
+                    episode = self.matcher.find_files(self._about(path, media_type, guess, title), found)[0]
+            elif (title or numbered) and self.matcher.covers(media_type):
                 r, place = self.result(path, media_type)
                 reason, others = r.reason(), self._best_matches(r, 6)
                 chance = r.best.chance if r.best else 0.0
                 if chance >= LOOSE:
                     found = r.best.title
                     if media_type != "movie":
-                        episode = (self.matcher.find_files(Clues(media_type, [title], files=[self._clue(path, guess)]), found)[0]
+                        episode = (self.matcher.find_files(self._about(path, media_type, guess, title), found)[0]
                                    if chosen_numbers else (r.best.files or [None] * (place + 1))[place])
                 else:
                     by_file = self.by_fingerprint(path, media_type)
@@ -2049,7 +2061,7 @@ class MatchEngine:
                     by_file = None
             if by_file and media_type != "movie":
                 if chosen_numbers:
-                    episode = self.matcher.find_files(Clues(media_type, [found.name], files=[self._clue(path, guess)]), found)[0]
+                    episode = self.matcher.find_files(self._about(path, media_type, guess, found.name), found)[0]
                 else:
                     known, episode = self.known_file(path), (by_file[0].files or [None])[0]
                     guess.season, guess.episodes, guess.date = known.season, self._with_known(guess, known), None

@@ -252,6 +252,8 @@ def test_numbers_that_only_look_like_episodes():
     ("/m/Harbor Lights (2002) {imdb-tt1160419}/Harbor Lights (2002) {tmdb-438631} {edition-IMAX}.mkv", "movie",
      {"imdb": "tt1160419", "tmdb": 438631}),
     ("/m/Harbor.Lights.2002.tt1160419.1080p.mkv", "movie", {"imdb": "tt1160419"}),
+    # A folder for several movies has a number of its own
+    ("/m/Harbor Collection {tmdb-8091}/Harbor Lights (2002)/Harbor Lights (2002).mkv", "movie", {}),
     # In an episode's own name the IMDb number is often the episode's, not the show's
     ("/tv/Harbor Lights (2002)/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {}),
     ("/tv/Harbor Lights (2002) [imdbid=tt0386676]/Harbor Lights - S02E05 [tt0664601].mkv", "tv", {"imdb": "tt0386676"}),

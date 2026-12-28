@@ -308,6 +308,17 @@ def test_the_best_copy_comes_first(tmp_path):
     assert [(x.name, x.files) for x in f.twice] == [("Galaxy Patrol S01E03", [b, a, c])]
 
 
+def test_parts_in_folders_of_their_own_are_no_copies(tmp_path):
+    """Heat (1995)/CD1/Heat (1995).avi and CD2/Heat (1995).avi are one film."""
+    halves = make_files(tmp_path, "Heat (1995)/CD1/Heat (1995).avi", "Heat (1995)/CD2/Heat (1995).avi")
+    make_files(tmp_path, "Dune (2021)/Disc 1/Dune (2021) CD1.avi", "Dune (2021)/Disc 2/Dune (2021) CD2.avi")
+    _, found = check([("movie", tmp_path)])
+    assert not found
+    whole, = make_files(tmp_path, "Heat (1995)/Heat (1995) 1080p.mkv")
+    _, (f,) = check([("movie", tmp_path)])
+    assert f.twice[0].files == [whole, halves[0]] and library.parts_of(halves[0], f.files) == halves
+
+
 def test_two_copies_that_both_come_in_parts(tmp_path):
     parts = ["Old Film (1939) - cd1.avi", "Old Film (1939) - cd2.avi"]
     make_files(tmp_path / "a", *parts)
@@ -427,14 +438,14 @@ def test_answers_are_kept_and_forgotten_in_time(tmp_path):
     now[0] += 2 * 86400                      # a running show is asked about again, an ended one not yet
     assert ("/shows/1/episodes", ()) not in answers() and ("/shows/3", ()) not in answers()
     assert ("/shows/2/episodes", ()) in answers()
-    now[0] += 40 * 86400
+    now[0] += 6 * 86400                      # ... but it may come back after years
     assert ("/shows/2/episodes", ()) not in answers()
 
 
 def test_every_database_s_dates_are_understood():
     a = Answers("x", ":memory:", clock=lambda: datetime.datetime(2026, 6, 1).timestamp())
     for name in ("airdate", "air_date", "aired", "released"):          # TVMaze, TMDB, TheTVDB, Cinemeta
-        assert [a._keep_for([{name: day}]) for day in ("2026-05-20", "2004-01-01", None)] == [1, 30, 1], name
+        assert [a._keep_for([{name: day}]) for day in ("2026-05-20", "2004-01-01", None)] == [1, 7, 1], name
     assert a._keep_for({"name": "x", "ended": None}) == 14
 
 

@@ -286,6 +286,28 @@ def test_the_number_in_the_name_says_which_show():
     assert "{tvdb-22}/S01E02" not in str(e.tvmaze.searches)
 
 
+def test_a_number_alone_is_enough():
+    """"tt0000022/S01E02.mkv" has no title, but says exactly which show it is."""
+    e = engine(dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22, "imdb": "tt0000022"}))
+    for name in ("{tvdb-22}/S01E02.mkv", "tt0000022/Season 01/S01E02.mkv"):
+        c = match(e, name)
+        assert (c.title, c.year, c.episodes) == ("Galaxy Patrol", "2004", [2]) and sure(c)
+    assert match(e, "{tvdb-99}/S01E02.mkv").error == "No title found in the file or folder name"        # nobody knows that one
+
+
+def test_the_number_wins_over_an_earlier_choice(tmp_path):
+    """Two shows with one name: the choice was made for files without a number."""
+    shows = [dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
+             dict(id=2, name="Galaxy Patrol", year=2004, episodes=TEN, externals={"thetvdb": 22})]
+    e = engine(*shows)
+    e.remember(Path("Galaxy Patrol S01E01.mkv"), "tv", "Galaxy Patrol", ("tvmaze", 2))
+    assert match(e, "Galaxy Patrol S01E02.mkv").year == "2004"
+    numbered = "Galaxy Patrol {tvdb-11}/Season 01/Galaxy Patrol S01E02.mkv"
+    assert match(e, numbered).year == "1978"
+    e.remember(Path(numbered), "tv", "Galaxy Patrol", ("tvmaze", 2))                    # but the user may know better
+    assert match(e, numbered).year == "2004"
+
+
 def test_a_wrong_number_does_not_beat_the_title_and_the_year():
     e = engine(dict(id=1, name="Galaxy Patrol", year=1978, episodes=TEN, externals={"thetvdb": 11}),
                dict(id=2, name="Harbor Lights", year=2004, episodes=TEN, externals={"thetvdb": 22}))

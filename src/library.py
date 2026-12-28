@@ -32,7 +32,7 @@ SPLIT = 3                    # a season's finale counted as this many episodes m
 SETTLED = 60                 # days after which every database should know an episode
 _LINES = re.compile(r"(?i)(?<![0-9a-z])(?:4320|2160|1440|1080|720|576|480|360)(?=[pi](?![a-z]))")       # in a name
 _ULTRA = re.compile(r"(?i)(?<![0-9a-z])(?:4k|uhd|ultra[ ._-]?hd)(?![0-9a-z])")
-_PART = re.compile(r"(?i)[\s._-]+(?:cd|dis[ck]|dvd|part|pt)[\s._-]?\d{1,2}$")       # "Movie (2010) - cd1"
+_PART = re.compile(r"(?i)(?:^|[\s._-]+)(?:cd|dis[ck]|dvd|part|pt)[\s._-]?\d{1,2}$")       # "Movie (2010) - cd1", "CD1"
 
 
 def runs(numbers) -> str:
@@ -46,14 +46,19 @@ def runs(numbers) -> str:
     return ", ".join(f"{a}" if a == b else f"{a}, {b}" if b == a + 1 else f"{a}–{b}" for a, b in out)
 
 
+def _whole(path):
+    """What all parts of a video have in common ("Movie - cd1" and "Movie - cd2",
+    or "CD1/Movie" and "CD2/Movie"), or None when it isn't a part."""
+    folder, name = path.parent, _PART.sub("", path.stem).lower()
+    if _PART.fullmatch(folder.name):
+        return folder.parent, name
+    return (folder, name) if name != path.stem.lower() else None
+
+
 def parts_of(path, files) -> List[Path]:
-    """All files of a video that comes in parts ("Movie - cd1", "Movie - cd2"),
-    or only itself."""
-    if not _PART.search(path.stem):
-        return [path]
-    name = _PART.sub("", path.stem).lower()
-    return sorted(f for f in files if f.parent == path.parent and _PART.search(f.stem)
-                  and _PART.sub("", f.stem).lower() == name)
+    """All files of a video that comes in parts, or only itself."""
+    whole = _whole(path)
+    return sorted(f for f in files if _whole(f) == whole) if whole else [path]
 
 
 # ── what was found ───────────────────────────────────────────────────────────
@@ -165,7 +170,7 @@ class Answers:
         days = re.findall(r'"(?:airdate|air_date|aired|released|ended)": "(\d{4}-\d\d-\d\d)', text)
         if days:
             newest = datetime.date.fromisoformat(max(days))
-            return 30 if (datetime.date.fromtimestamp(self.clock()) - newest).days > 365 else 1
+            return 7 if (datetime.date.fromtimestamp(self.clock()) - newest).days > 365 else 1
         return 1 if re.search(r'"(?:airdate|air_date|aired|released)":', text) else 14
 
     def __contains__(self, question):
@@ -339,13 +344,13 @@ class LibraryCheck:
         step = max(1, len(group) // SAMPLE)
         files = [f for f, _ in group[::step]][:SAMPLE]
         guess = self.engine.guess(files[0], kind)
-        known = self._chosen or self.engine.choices.get(kind, guess.title, guess.year)
+        known = self._chosen or self.engine.choices.get(kind, guess.title, guess.year, guess.ids)
         if known:
             title = self.engine._title(known[1], kind, known[0])
             if title is not None:
                 return title, None
         why, matches = "No title in the names", []
-        if guess.title:
+        if guess.title or guess.ids:
             result = self.engine.matcher.match(self.engine.clues(files, kind))
             if result.best and result.best.chance >= SURE:
                 return result.best.title, None
@@ -493,7 +498,7 @@ class LibraryCheck:
         one video ("… - cd1", "… - cd2")."""
         halves = defaultdict(list)
         for f in dict.fromkeys(files):
-            halves[(f.parent, _PART.sub("", f.stem).lower()) if _PART.search(f.stem) else f].append(f)
+            halves[_whole(f) or f].append(f)
         whole = [sorted(h)[0] for h in halves.values()]
         return sorted(whole, key=lambda f: (-self.quality(f)[0], -self.quality(f)[1], str(f))) if len(whole) > 1 else whole
 
