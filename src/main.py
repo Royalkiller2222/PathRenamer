@@ -4674,13 +4674,13 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Test Subtitles", f"This copy of PathRenamer can't play videos:\n{e}")
 
     def _open_player(self, video, subtitle=None):
-        """The Test Subtitles window; True when a new timing was saved."""
+        """The Test Subtitles window; the subtitles that were given a new timing."""
         if not video.exists():
             self.status.showMessage(f"File not found: {video}")
-            return False
+            return []
         player = self._player()
         if player is None:
-            return False
+            return []
         dlg = player.TimingDialog(video, self.renamer, find_subtitle_siblings(video), subtitle, self,
                                   colors=looks.palette_for(self.cfg), volume=self.cfg.get("player_volume", 80))
         dlg.exec()
@@ -4691,7 +4691,7 @@ class MainWindow(QMainWindow):
         if dlg.saved:
             self.status.showMessage(f"New timing saved for {dlg.saved[-1].name}. Undo puts the old one back.")
         self._update_undo_buttons()
-        return bool(dlg.saved)
+        return dlg.saved
 
     def _test_all_subtitles(self, files=None):
         """Free: tests the subtitles of these files, or of every video in the

@@ -107,6 +107,7 @@ jobs:
             if ($parts -notmatch [regex]::Escape($file.Name)) { throw "$($file.Name) is missing from PathRenamer.exe" }
           }
           $test = Start-Process dist/PathRenamer.exe -ArgumentList "--self-test" -PassThru
+          $null = $test.Handle        # (without it, ExitCode stays empty)
           if (-not $test.WaitForExit(90000)) { $test.Kill(); throw "The self-test of PathRenamer.exe did not end" }
           if ($test.ExitCode -ne 0) {
             Get-Content "$env:APPDATA/PathRenamer/pathrenamer.log" -Tail 20

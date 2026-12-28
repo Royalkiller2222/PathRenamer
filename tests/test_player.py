@@ -372,13 +372,20 @@ def test_closing_while_testing_stops_it(player, qapp, season, fake_sound):
 
 
 def test_a_double_click_opens_that_video(player, qapp, season):
-    opened = []
+    opened, changed = [], []
+    (season[3].parent / "Show S01E04.de.srt").write_bytes(srt(talk(4)))
     d = player.TestAllDialog(season, Renamer(), find_subtitle_siblings,
-                             open_one=lambda *a: opened.append(a) or True)
+                             open_one=lambda *a: opened.append(a) or changed)
     assert wait_until(qapp, lambda: not d.checker.todo, 30)
-    d.table.cellDoubleClicked.emit(3, 0)
+    german, english = 3, 4
+    assert [d.table.item(row, 1).text() for row in (german, english)] == ["Show S01E04.de.srt", "Show S01E04.en.srt"]
+    d.table.cellDoubleClicked.emit(english, 0)               # only watched
     assert [(v.name, s.name) for v, s in opened] == [("Show S01E04.mkv", "Show S01E04.en.srt")]
-    assert d.table.item(3, 2).text() == "Changed by you"
+    assert "Changed" not in d.table.item(german, 2).text() + d.table.item(english, 2).text()
+    changed.append(season[3].parent / "Show S01E04.de.srt")  # the other one was chosen there and moved
+    d.table.cellDoubleClicked.emit(english, 0)
+    assert d.table.item(german, 2).text() == "Changed by you"
+    assert "Changed" not in d.table.item(english, 2).text()
     d.reject()
 
 

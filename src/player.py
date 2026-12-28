@@ -992,7 +992,8 @@ class TestAllDialog(QDialog):
     __test__ = False                         # (not a test, for pytest)
 
     def __init__(self, videos, renamer, subtitles_of, parent=None, colors=None, open_one=None):
-        """subtitles_of: a video -> its subtitle files. open_one(video, subtitle): the window for one video."""
+        """subtitles_of: a video -> its subtitle files. open_one(video, subtitle): the window for one video;
+        gives back the subtitles that got a new timing there."""
         super().__init__(parent)
         self.renamer, self.colors, self.open_one = renamer, colors or {}, open_one
         self.setWindowTitle(self.TITLE)
@@ -1123,10 +1124,12 @@ class TestAllDialog(QDialog):
         if self.open_one is None or not 0 <= row < len(self.rows):
             return
         video, subtitle = self.rows[row][:2]
-        if self.open_one(video, subtitle) and subtitle:      # it was given a new timing there
-            self.rows[row][2] = "fixed"
-            self._say(row, "Changed by you", "ok")
-            self._update()
+        changed = self.open_one(video, subtitle)
+        for i, r in enumerate(self.rows):
+            if r[0] == video and r[1] in changed:
+                r[2] = "fixed"
+                self._say(i, "Changed by you", "ok")
+        self._update()
 
     def reject(self):
         self.checker.stop()
