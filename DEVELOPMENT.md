@@ -177,8 +177,13 @@ the show's episode list.
 - A season's last one to three episodes that the other list doesn't have are
   usually an hour-long finale counted twice, so they aren't reported unless the
   library has one of them (or they are new).
+- Numbers past the end of season 1 are read as absolute ones (S01E63 = the 63rd of
+  all) only when there are more than three of them, or when the settings name shows
+  that way.
+- A copy is another file of the same episode or movie; the parts of one video (cd1,
+  cd2) aren't, and a film about an episode isn't the episode.
 - Answers are kept in `cache/library.db` in the settings folder: a day for running
-  shows, a month for ended ones. TVmaze is asked twice a second at most.
+  shows, a week for the others. TVmaze is asked twice a second at most.
 - Measured on the real lists of 60 shows (7,500 files, 4% taken away): 1,013 of
   1,016 gaps found, none reported wrongly.
 

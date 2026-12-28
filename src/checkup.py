@@ -504,7 +504,7 @@ class CheckupWindow(QDialog):
         self.whole.setVisible(tree is self.missing)
         for b, shown, ok in ((self.btn_bin, tree is self.twice, done and any(isinstance(w, Path) for _, w in rows)),
                              (self.btn_choose, tree is self.unknown and self.choose is not None,
-                              done and len(rows) == 1 and rows[0][0].kind != "movie" and rows[0][0].id is None),
+                              done and len(rows) == 1 and rows[0][0].kind != "movie" and not rows[0][0].total),
                              (self.btn_list, tree in (self.unknown, self.silent) and self.put_in_list is not None, some),
                              (self.btn_test, tree in (self.missing, self.coming) and self.test_subtitles is not None,
                               bool(rows))):

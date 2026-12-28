@@ -120,6 +120,22 @@ def test_naming_an_unknown_show(window, main, qapp, monkeypatch):
     assert core.Choices().get("tv", "Something Else", None) == ("Harbor Lights", ("tvmaze", 1))
 
 
+def test_a_show_without_a_list_of_episodes_can_be_corrected(window, qapp, media, monkeypatch):
+    """A folder can have the name of some forgotten show that nobody has the episodes of."""
+    _, d = window
+    make_files(media / "tv", "Obscure/Obscure S01E01.mkv")
+    monkeypatch.setattr(library, "library_engine", lambda cfg: core.MatchEngine(cfg, tvmaze=fake_maze(
+        HARBOR, PATROL, dict(id=9, name="Obscure", year=1971, episodes=[]))))
+    d.btn_check.click()
+    assert wait_until(qapp, lambda: not d.running(), 20)
+    d.choose = lambda found, engine: ("Harbor Lights", ("tvmaze", 1))
+    choose(d, 2, "Obscure")
+    assert "couldn't be loaded" in d.unknown.selectedItems()[0].text(1) and d.btn_choose.isEnabled()
+    d.btn_choose.click()
+    assert wait_until(qapp, lambda: not d.running(), 10)
+    assert not any("Obscure" in r[0][0] for r in rows(d.unknown))
+
+
 def test_files_go_to_the_main_list(window, media):
     w, d = window
     choose(d, 2, "Something Else")
