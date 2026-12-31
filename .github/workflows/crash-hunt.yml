@@ -1,0 +1,29 @@
+# Temporary: names the native code that crashes in the player tests on Windows. Removed before merging.
+name: Crash hunt
+on: pull_request
+jobs:
+  hunt:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["tests", "tests/test_player.py"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r src/requirements-lock.txt pytest==9.1.1
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_SoundDevice | Out-String)
+          $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
+          "debugger: $cdb"; $py = (Get-Command python).Source
+          foreach ($try in 1..8) {
+            "=== try $try"
+            if ($cdb) { & $cdb.FullName -G -c "sxd av;sxd eh;g;.echo CRASHED-HERE;.lastevent;kP 45;.echo ALL-THREADS;~*k 14;q" $py -X faulthandler -m pytest -v -p no:cacheprovider ${{ matrix.part }} 2>&1 | Tee-Object out.txt | Out-Null }
+            else { & $py -X faulthandler -m pytest -v -p no:cacheprovider ${{ matrix.part }} 2>&1 | Tee-Object out.txt | Out-Null }
+            if (Select-String -Path out.txt -Pattern "CRASHED-HERE","access violation" -Quiet) { if (-not (Select-String -Path out.txt -Pattern "\d+ passed" -Quiet)) { Get-Content out.txt | Select-String "PASSED|FAILED" | Select-Object -Last 4; $i = (Select-String -Path out.txt -Pattern "fatal exception|CRASHED-HERE")[0].LineNumber; Get-Content out.txt | Select-Object -Skip ($i - 6) -First 260; break } }
+            Select-String -Path out.txt -Pattern "\d+ passed" | Select-Object -Last 1
+          }
