@@ -215,7 +215,8 @@ Subtitles, and subtitles that were just downloaded.
 - Start threads with `run_in_background()` (ui.py), never with `threading.Thread`
   directly, and leave Python's clean-up to `keep_tidy()`. Python would otherwise
   destroy closed windows in a busy background thread while their timers still
-  fire in the UI thread: a crash that only some Windows machines showed.
+  fire in the UI thread. That crashed 12 of 13 first test runs on fresh Windows
+  machines, and none on Linux.
 - `QMediaMetaData.keys()` crashes PyQt; ask for one key at a time.
 - Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
 - numpy and webrtcvad are only imported when needed. The Docker version
