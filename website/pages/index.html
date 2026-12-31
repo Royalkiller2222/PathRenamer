@@ -5,13 +5,14 @@
 -->
 <section class="film" aria-label="The PathRenamer film">
   <video id="film" muted autoplay loop playsinline preload="auto" width="1920" height="1080" poster="{{ root }}film/poster.webp"
-         aria-label="An old cinema at night, 70 seconds. Its sign shows the unreadable name DUNE.PART.TWO.2024.2160P.WEB-DL.DDP5.1.ATMOS.H265-FLUX.MKV; the useless letters fall off and it reads Dune Part Two (2024). Then: The Office S02E01, The Dundies. Most renamers stop here; PathRenamer keeps going. Not sure? It asks you which Pinocchio is meant, 2019 or 2022. Subtitles that come 7.5 seconds too early are moved until they fit. It finds four missing episodes of The Office. Plex, Jellyfin, Emby and Kodi all read the names. The whole app can be free: automatic subtitles with your own OpenSubtitles account, or Pro for $5 a year without one.">
+         aria-label="The program itself in close-up, 74 seconds. Messy in: file names like Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.H265-FLUX.mkv. Clean out: Movies, Dune Part Two (2024). Movies, TV shows, anime. Most renamers stop here; PathRenamer keeps going. Not sure which Pinocchio is meant, it asks and remembers. Subtitles that come 7.5 seconds too early are fixed with one click. It finds missing episodes of The Office. Works with Plex, Jellyfin, Emby and Kodi. The whole app can be free with your own OpenSubtitles account; without one, Pro is $5 a year.">
     <source src="{{ root }}film/pathrenamer.mp4" type="video/mp4">
   </video>
   <div class="film-buttons">
     <button type="button" data-film="sound">Play with sound</button>
     <button type="button" data-film="pause">Pause</button>
   </div>
+  <p class="film-credit">Film in the player: <a href="https://mango.blender.org/">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></p>
 </section>
 
 <section class="hero">
@@ -24,7 +25,7 @@
     </div>
     <p class="small">Version {{ version }} · Windows 10 and 11 · Docker · The whole app can be free</p>
     <ul class="servers" aria-label="Works with">
-      <li style="--c:#e5a00d">Plex</li><li style="--c:#8f63c9">Jellyfin</li><li style="--c:#4caf50">Emby</li><li style="--c:#1f9fd6">Kodi</li>
+      <li>Plex</li><li>Jellyfin</li><li>Emby</li><li>Kodi</li>
     </ul>
     <p class="muted">One name that all four read. After each rename, PathRenamer asks your server to scan, so new files appear in seconds.</p>
   </div>
@@ -32,7 +33,7 @@
 
 <section class="alt" id="how-it-works">
   <div class="wrap">
-    <h2>What’s playing tonight?</h2>
+    <h2>From release name to real name</h2>
     <p class="lead">Release names are full of tags media servers can't use. PathRenamer finds the real title, year and episode, and builds the folders for you. You see every new name before anything moves.</p>
     <div class="rename">
       <div class="row">
@@ -56,8 +57,7 @@
 
 <section>
   <div class="wrap">
-    <p class="marquee">Most renamers stop here.</p>
-    <p class="encore">PathRenamer keeps going.</p>
+    <p class="statement">Most renamers stop here. <span>PathRenamer keeps going.</span></p>
 
     <div class="split">
       <div>
@@ -65,16 +65,20 @@
         <p>There are two films called Pinocchio, from 2019 and 2022. PathRenamer tells remakes and same-name shows apart, says why it chose a match, and never renames an unsure file on its own.</p>
         <p>Pick the right one once and it remembers. Changed your mind? Undo puts files back, even after a restart.</p>
       </div>
+      <div class="window" style="--light:#7d4fd6">
     <img src="{{ root }}img/app-dark-1x.webp" srcset="{{ root }}img/app-dark-1x.webp 1280w, {{ root }}img/app-dark.webp 2560w"
-         sizes="(max-width: 860px) 100vw, 540px" width="1280" height="860" loading="lazy"
+         sizes="(max-width: 860px) 100vw, 610px" width="1280" height="860" loading="lazy"
          alt="PathRenamer showing a preview of movie downloads with their new names, the reason for each match, subtitles found, and one file marked to check">
+      </div>
     </div>
 
     <div class="split turn">
       <div>
+      <div class="window" style="--light:#c98f1d">
       <img src="{{ root }}img/app-subtitles-1x.webp" srcset="{{ root }}img/app-subtitles-1x.webp 1040w, {{ root }}img/app-subtitles.webp 2080w"
-           sizes="(max-width: 860px) 100vw, 540px" width="1040" height="860" loading="lazy"
+           sizes="(max-width: 860px) 100vw, 610px" width="1040" height="860" loading="lazy"
            alt="The Test Subtitles window playing a film: a yellow bar says that the subtitles come 7.5 seconds too early, with a Fix It button, and two rows show where people talk and where the subtitles are">
+      </div>
       <p class="small">Film: <a href="https://mango.blender.org/">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></p>
       </div>
       <div>
@@ -90,9 +94,11 @@
         <p>Your media server doesn't list the episodes you don't have. PathRenamer does, by show and season, with titles and dates.</p>
         <p>It also finds what you have twice, what your server can't recognize, and when the next episodes air. <a href="{{ root }}guides/missing-episodes/">How it works</a></p>
       </div>
+      <div class="window" style="--light:#2590cc">
     <img src="{{ root }}img/app-library-1x.webp" srcset="{{ root }}img/app-library-1x.webp 1040w, {{ root }}img/app-library.webp 2080w"
-         sizes="(max-width: 860px) 100vw, 540px" width="1040" height="720" loading="lazy"
+         sizes="(max-width: 860px) 100vw, 610px" width="1040" height="720" loading="lazy"
          alt="The Check My Library window listing missing episodes: four of season 2 of The Office with their titles and dates, and whole seasons that are not there">
+      </div>
     </div>
   </div>
 </section>
@@ -101,9 +107,10 @@
   <div class="wrap">
     <h2>The whole app can be free</h2>
     <p class="lead">Everything that runs on your own PC is free, for good. Only one thing costs us money each time you use it: downloading subtitles for you. Use your own OpenSubtitles account for that, and it's free too.</p>
-    <div class="tickets">
-      <div class="ticket free">
-        <h3>Free <small>no trial, no end date</small></h3>
+    <div class="prices">
+      <div class="price-card free">
+        <h3>Free</h3>
+        <p class="note">No trial, no end date</p>
         <ul>
           <li>Renaming movies, TV shows and anime, with undo</li>
           <li>Watch folder: new downloads file themselves</li>
@@ -114,14 +121,15 @@
           <li>Hard links that keep torrents seeding</li>
           <li>Docker for servers and NAS boxes</li>
         </ul>
-        <p class="own">Automatic subtitles are free too, with your own OpenSubtitles account. A free one is enough: sign in once under Settings → Subtitles.</p>
-        <a class="button" href="{{ root }}download/">Download free</a>
+        <p class="own"><strong>Automatic subtitles too, with your own OpenSubtitles account.</strong> A free one is enough: sign in once under Settings → Subtitles. <a href="{{ root }}pricing/#own-account">How to set it up</a></p>
+        <a class="button primary" href="{{ root }}download/">Download free</a>
       </div>
-      <div class="ticket pro">
-        <h3>Pro <small>{{ pro_price }}</small></h3>
-        <p>For people who don't want an account anywhere: missing subtitles arrive after every rename, and you set up nothing.</p>
-        <p><strong>It only costs you because it costs us.</strong> We pay OpenSubtitles for the downloads. Nothing else in PathRenamer is held back for it.</p>
-        <p>{{ pro_price }} {{ pro_price_note }}. Try it free for {{ trial_days }} days.</p>
+      <div class="price-card">
+        <h3>Pro</h3>
+        <p class="note"><strong>{{ pro_price }}</strong> {{ pro_price_note }}</p>
+        <p>For people who don't want an account: missing subtitles arrive after every rename, and you set up nothing.</p>
+        <p><strong>It only costs you because it costs us.</strong> We pay OpenSubtitles for the downloads. Nothing else is held back.</p>
+        <p class="small">Try it free for {{ trial_days }} days.</p>
         <a class="button" href="{{ root }}pricing/">See Pro</a>
       </div>
     </div>
@@ -137,9 +145,11 @@
         <p>Turn on the watch folder. PathRenamer waits until a download is complete, renames it into the right library folder and tells your server to scan. You just press play.</p>
         <p>It runs in the tray, starts with Windows if you like, and updates itself with one click. On a server or NAS, the Docker version does the same.</p>
       </div>
+      <div class="window" style="--light:#1fa574">
       <img src="{{ root }}img/app-automation-1x.webp" srcset="{{ root }}img/app-automation-1x.webp 820w, {{ root }}img/app-automation.webp 1640w"
-         sizes="(max-width: 860px) 100vw, 540px" width="820" height="640" loading="lazy"
+         sizes="(max-width: 860px) 100vw, 610px" width="820" height="640" loading="lazy"
          alt="PathRenamer settings page with the watch folder set to D:/Downloads, automatic renaming turned on, and the Plex connection">
+      </div>
     </div>
   </div>
 </section>

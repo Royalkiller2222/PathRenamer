@@ -1,172 +1,120 @@
-/* An old cinema at night. The sign and the stage below it never change their place, and
-   nothing moves while there is something to read. seek(t) draws any moment. */
-export const LEN = 70;
+/* The app itself: real windows of PathRenamer (pictures from shoot.py) in close-up, one short
+   sentence beside them. The camera moves first and then stands still while there is something
+   to read. await seek(t) draws any moment. */
+import * as T from "three";
+export const LEN = 74;
 const W = 1920, H = 1080, out = document.getElementById("c").getContext("2d");
-await Promise.all(["Bebas", "Shrik", "Barlow"].map(f => document.fonts.load(`60px ${f}`)));
+await Promise.all(["700 90px Fig", "400 40px Fig"].map(f => document.fonts.load(f)));
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k;
 const ss = (a, b, t) => { t = clamp((t - a) / (b - a)); return t * t * (3 - 2 * t); };
-const io = t => { t = clamp(t); return t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; };
-const back = t => { t = clamp(t); return 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; };
-let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const INK = "#1b1210", RED = "#c4201d", GOLD = "#f6c65b", PAPER = "#fff2d2", MINT = "#7fe3c0", AMBER = "#ffb02e";
-const canvas = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d"), w, h); return c; };
-const box = (g, x, y, w, h, r = 0) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
-const line = (g, ...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
-const text = (g, s, x, y, font, color, align = "center") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
+const io = t => { t = clamp(t); return t < .5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2; }, ease = t => 1 - (1 - clamp(t)) ** 4;
 
-// ── places (in pixels of the close view) ─────────────────────────────
-const SIGN = { x: 150, y: 74, w: 1620, h: 424 }, STAGE = { x: 190, y: 566, w: 1540, h: 384 }, GROUND = 984;
-const X0 = -520, Y0 = -560, WW = 2960, WH = GROUND - Y0;           // the painted world
+const gl = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true }); gl.setSize(W, H, false); gl.outputColorSpace = T.LinearSRGBColorSpace;
+const scene = new T.Scene(), D = 2600, cam = new T.PerspectiveCamera(2 * Math.atan(H / 2 / D) * 180 / Math.PI, W / H, 10, 9000); cam.position.z = D;
 
-// ── the building, once without and once with its lights ──────────────
-function building(lit) {
-  return canvas(WW, WH, (g) => {
-    g.translate(-X0, -Y0); seed = 5;
-    const sky = g.createLinearGradient(0, Y0, 0, 900); sky.addColorStop(0, "#050914"); sky.addColorStop(1, "#14263a"); g.fillStyle = sky; g.fillRect(X0, Y0, WW, WH);
-    for (let i = 0; i < 240; i++) { g.fillStyle = `rgba(220,232,255,${.15 + rnd() * .6})`; const r = rnd() * 1.7 + .5; g.fillRect(X0 + rnd() * WW, Y0 + rnd() * 700, r, r); }
-    for (const [x, w, top] of [[-520, 300, 120], [-250, 260, -40], [1910, 230, -10], [2120, 330, 170]]) {
-      g.fillStyle = "#0a1220"; g.fillRect(x, top, w, GROUND - top); g.fillStyle = "#070d18"; g.fillRect(x, top - 10, w, 12);
-      for (let a = x + 26; a < x + w - 40; a += 52) for (let b = top + 40; b < GROUND - 190; b += 74) { const on = rnd() > .8; g.fillStyle = on ? "rgba(255,205,120,.55)" : "rgba(120,160,200,.07)"; g.fillRect(a, b, 24, 38); }
-    }
-    // the front: three steps, like the picture palaces of the thirties
-    const wall = (x, y, w) => {
-      const q = g.createLinearGradient(0, y, 0, GROUND); lit ? (q.addColorStop(0, "#0f3b45"), q.addColorStop(.5, "#125361"), q.addColorStop(1, "#0b3039")) : (q.addColorStop(0, "#071a20"), q.addColorStop(1, "#06151a"));
-      g.fillStyle = q; g.fillRect(x, y, w, GROUND - y);
-      for (let a = x; a < x + w; a += 34) { g.fillStyle = "rgba(0,0,0,.20)"; g.fillRect(a, y, 5, GROUND - y); g.fillStyle = `rgba(160,235,240,${lit ? .07 : .025})`; g.fillRect(a + 5, y, 3, GROUND - y); }
-      g.fillStyle = lit ? "#c99a45" : "#33291a"; g.fillRect(x - 8, y - 14, w + 16, 16); g.fillStyle = lit ? "#7d5a22" : "#1d170f"; g.fillRect(x - 8, y + 2, w + 16, 5);
-    };
-    wall(-30, 60, 1980); wall(140, -60, 1640); 
-    g.fillStyle = lit ? "#0a2229" : "#050f13"; g.fillRect(100, 540, 1720, GROUND - 540);
-    // canopy
-    const c = g.createLinearGradient(0, 40, 0, 545); lit ? (c.addColorStop(0, "#d3342b"), c.addColorStop(.5, "#a51d19"), c.addColorStop(1, "#6e100f")) : (c.addColorStop(0, "#2a0f10"), c.addColorStop(1, "#160809"));
-    g.fillStyle = c; box(g, SIGN.x - 62, SIGN.y - 58, SIGN.w + 124, SIGN.h + 116, 34); g.fill();
-    g.strokeStyle = lit ? "#f0c469" : "#3d301b"; g.lineWidth = 5; box(g, SIGN.x - 57, SIGN.y - 53, SIGN.w + 114, SIGN.h + 106, 30); g.stroke(); box(g, SIGN.x - 9, SIGN.y - 9, SIGN.w + 18, SIGN.h + 18, 8); g.stroke();
-    // the stage's frame, and lamps shining down beside it
-    g.fillStyle = lit ? "#c99a45" : "#2c2316"; box(g, STAGE.x - 16, STAGE.y - 6, STAGE.w + 32, STAGE.h + 30, 6); g.fill(); g.fillStyle = "#0a0608"; g.fillRect(STAGE.x, STAGE.y, STAGE.w, STAGE.h);
-    if (lit) for (const x of [135, 1785]) { const q = g.createRadialGradient(x, 560, 0, x, 560, 380); q.addColorStop(0, "rgba(255,214,140,.75)"); q.addColorStop(1, "rgba(255,190,100,0)"); g.fillStyle = q; g.beginPath(); g.moveTo(x - 12, 552); g.lineTo(x + 12, 552); g.lineTo(x + 120, GROUND); g.lineTo(x - 120, GROUND); g.fill(); }
-    g.fillStyle = lit ? "#5c4a35" : "#14100c"; g.fillRect(X0, GROUND - 12, WW, 12);
-  });
+// ── pictures, loaded when they are needed ────────────────────────────
+const store = new Map();
+async function pic(name) {
+  if (!store.has(name)) {
+    const file = /^(play|player)/.test(name) ? `shots/${name}.png.jpg` : `shots/${name}.png`;
+    const b = await createImageBitmap(await (await fetch(file)).blob(), { imageOrientation: "flipY" }), t = new T.Texture(b); t.flipY = false; t.anisotropy = 8; t.needsUpdate = true; store.set(name, t);
+    if (store.size > 16) { const old = store.keys().next().value; store.get(old).dispose(); store.get(old).image.close(); store.delete(old); }
+  } else { const t = store.get(name); store.delete(name); store.set(name, t); }
+  return store.get(name);
 }
-const dark = building(false), lit = building(true);
-const face = canvas(SIGN.w, SIGN.h, (g, w, h) => {
-  g.fillStyle = PAPER; g.fillRect(0, 0, w, h);
-  for (const y of [.17, .5, .83]) { const q = g.createLinearGradient(0, h * (y - .17), 0, h * (y + .17)); q.addColorStop(0, "rgba(255,255,255,0)"); q.addColorStop(.5, "rgba(255,255,255,.75)"); q.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = q; g.fillRect(0, 0, w, h); }
-  const q = g.createRadialGradient(w / 2, h / 2, h * .6, w / 2, h / 2, w * .58); q.addColorStop(0, "rgba(214,140,50,0)"); q.addColorStop(1, "rgba(214,140,50,.42)"); g.fillStyle = q; g.fillRect(0, 0, w, h);
-});
-const glow = (c, r) => canvas(r * 2, r * 2, g => { const q = g.createRadialGradient(r, r, 0, r, r, r); q.addColorStop(0, c); q.addColorStop(.3, c.replace(/[\d.]+\)$/, ".28)")); q.addColorStop(1, c.replace(/[\d.]+\)$/, "0)")); g.fillStyle = q; g.fillRect(0, 0, r * 2, r * 2); });
-const warm = glow("rgba(255,205,110,1)", 40);
-const bulbs = []; { const a = SIGN.x - 34, b = SIGN.y - 32, w = SIGN.w + 68, h = SIGN.h + 64, n1 = 40, n2 = 11;
-  for (let i = 0; i < n1; i++) bulbs.push([a + w * i / n1, b]); for (let i = 0; i < n2; i++) bulbs.push([a + w, b + h * i / n2]); for (let i = 0; i < n1; i++) bulbs.push([a + w - w * i / n1, b + h]); for (let i = 0; i < n2; i++) bulbs.push([a, b + h - h * i / n2]); }
+// ── a window: title bar, soft shadow, round corners, and a spotlight on the part that matters ──
+const BAR = 34, bars = {};
+function bar(w, title) {
+  const k = w + title; if (bars[k]) return bars[k]; const c = document.createElement("canvas"); c.width = w * 2.4; c.height = BAR * 2.4; const g = c.getContext("2d"); g.scale(2.4, 2.4);
+  g.fillStyle = "#1d1e22"; g.fillRect(0, 0, w, BAR); if (icon.complete) g.drawImage(icon, 11, 8, 18, 18); g.fillStyle = "#c9ccd2"; g.font = "400 13px Fig"; g.textBaseline = "middle"; g.fillText(title, 37, 18); g.strokeStyle = "#b9bcc3"; g.lineWidth = 1.1;
+  const x = w - 24; g.beginPath(); g.moveTo(x - 5, 12); g.lineTo(x + 5, 22); g.moveTo(x + 5, 12); g.lineTo(x - 5, 22); g.moveTo(x - 91, 17); g.lineTo(x - 81, 17); g.stroke(); g.strokeRect(x - 47.5, 12.5, 9, 9);
+  const t = new T.CanvasTexture(c); t.anisotropy = 8; return bars[k] = t;
+}
+const icon = new Image(); icon.src = "icon-192.png"; await icon.decode();
+const shader = () => new T.ShaderMaterial({ transparent: true, uniforms: { m: { value: null }, b: { value: null }, m2: { value: null }, k: { value: 0 }, s: { value: new T.Vector2() }, r: { value: new T.Vector4() }, dim: { value: 0 }, a: { value: 1 }, sweep: { value: -1 } },
+  vertexShader: "varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+  fragmentShader: `varying vec2 v;uniform sampler2D m,b,m2;uniform vec2 s;uniform vec4 r;uniform float dim,a,k,sweep;
+float bx(vec2 p,vec2 h,float q){vec2 d=abs(p)-h+q;return length(max(d,0.))+min(max(d.x,d.y),0.)-q;}
+void main(){vec2 p=vec2(v.x*s.x,(1.-v.y)*s.y);float y=p.y-${BAR}.;vec2 u=vec2(v.x,1.-y/(s.y-${BAR}.));vec3 c=y<0.?texture2D(b,vec2(v.x,1.-p.y/${BAR}.)).rgb:mix(texture2D(m,u).rgb,texture2D(m2,u).rgb,k);
+float f=bx(vec2(p.x,y)-r.xy-r.zw*.5,r.zw*.5,10.);c*=mix(1.,mix(1.,.38,dim),smoothstep(0.,26.,f));
+float e=bx(p-s*.5,s*.5,11.),w=fwidth(e);c=c*1.10+.012;c+=.26*smoothstep(-1.8,-.4,e);float q=(p.x+p.y*.45)/(s.x*1.4);c+=.10*exp(-pow((q-sweep)*9.,2.));gl_FragColor=vec4(c,a*(1.-smoothstep(-w,w*.2,e)));}` });
+const shadowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); g.filter = "blur(22px)"; g.fillStyle = "#000"; g.fillRect(52, 52, 152, 152); return new T.CanvasTexture(c); })();
+const arrow = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 10; g.shadowOffsetY = 4; g.beginPath(); [[20, 12], [20, 92], [40, 74], [54, 106], [70, 99], [56, 68], [84, 66]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = "#fff"; g.fill(); g.shadowColor = "transparent"; g.lineWidth = 5; g.strokeStyle = "#111"; g.lineJoin = "round"; g.stroke(); return new T.CanvasTexture(c); })();
+const ringTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); g.strokeStyle = "#fff"; g.lineWidth = 9; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.stroke(); return new T.CanvasTexture(c); })();
+const unit = new T.PlaneGeometry(1, 1), pool = [];
+function Win(i) {
+  if (pool[i]) return pool[i]; const g = new T.Group(), inner = new T.Group(); g.add(inner); const tex = (map, o = {}) => new T.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, ...o });
+  const sh = new T.Mesh(unit, tex(shadowTex, { opacity: .85 })), m = new T.Mesh(unit, shader()), cur = new T.Mesh(unit, tex(arrow)), ring = new T.Mesh(unit, tex(ringTex)); m.material.depthTest = false; [sh, m, ring, cur].forEach((x, j) => { x.renderOrder = i * 10 + j; inner.add(x); }); scene.add(g); return pool[i] = { g, inner, sh, m, cur, ring };
+}
+/* o: {pic, next, k, size:[w,h], title, pose:{fx,fy,x,y,z,ry,rx,rz}, focus:[x,y,w,h], dim, a, cursor:[x,y], press, sweep}
+   The point (fx,fy) of the window lies at (x,y) on the screen, z screen pixels per window pixel. */
+async function show(i, o) {
+  const w = Win(i), [sw, sh0] = o.size, sh = sh0 + BAR, p = o.pose; w.g.visible = (o.a ?? 1) > .004; if (!w.g.visible) return;
+  w.g.position.set(p.x - W / 2, H / 2 - p.y, p.d || 0); w.g.rotation.set((p.rx || 0) * Math.PI / 180, (p.ry || 0) * Math.PI / 180, (p.rz || 0) * Math.PI / 180); w.g.scale.setScalar(p.z);
+  w.inner.position.set(-p.fx, p.fy + BAR, 0); w.m.scale.set(sw, sh, 1); w.m.position.set(sw / 2, -sh / 2, 0); w.sh.scale.set(sw * 1.68, sh * 1.72, 1); w.sh.position.set(sw / 2, -sh / 2 - 34, -1); w.sh.material.opacity = .8 * (o.a ?? 1);
+  const u = w.m.material.uniforms; u.m.value = await pic(o.pic); u.m2.value = o.next ? await pic(o.next) : u.m.value; u.k.value = o.next ? o.k : 0; u.b.value = bar(sw, o.title || "PathRenamer"); u.s.value.set(sw, sh); u.r.value.set(...(o.focus || [0, 0, sw, sh0])); u.dim.value = o.focus ? (o.dim ?? 1) : 0; u.a.value = o.a ?? 1; u.sweep.value = o.sweep ?? -1;
+  w.cur.visible = w.ring.visible = !!o.cursor; if (o.cursor) { const s = 62 / p.z, [x, y] = o.cursor, q = o.press ?? -1, d = q > 0 && q < .2 ? .86 : 1; w.cur.scale.set(s * d, s * d, 1); w.cur.position.set(x + s * .34, -y - BAR - s * .4, 2); w.cur.material.opacity = o.a ?? 1; w.ring.visible = q > 0 && q < .5; w.ring.scale.setScalar(mix(20, 120, ease(q / .5)) / p.z); w.ring.position.set(x, -y - BAR, 2); w.ring.material.opacity = 1 - q / .5; }
+}
+const lerp = (a, b, k) => Object.fromEntries(["fx", "fy", "x", "y", "z", "ry", "rx", "rz", "d"].map(n => [n, mix(a[n] || 0, b[n] || 0, k)]));
+const track = (t, keys) => { let p = keys[0][1]; for (const [at, q, dur = 1.1] of keys.slice(1)) if (t > at) p = lerp(p, q, io((t - at) / dur)); return { ...p, ry: (p.ry || 0) + .45 * Math.sin(t * .35) }; };
+const path = (t, pts) => { let p = pts[0][1]; for (const [at, q, dur = .8] of pts.slice(1)) if (t > at) { const k = io((t - at) / dur); p = [mix(p[0], q[0], k), mix(p[1], q[1], k)]; } return p; };
 
-// ── letters on the sign ──────────────────────────────────────────────
-const meter = document.createElement("canvas").getContext("2d");
-function row(s, size, y, color = INK, gap = .035) {                // → letters, centred
-  meter.font = `${size}px Bebas`; const w = [...s].map(c => c === " " ? size * .24 : meter.measureText(c).width + size * gap), all = w.reduce((a, b) => a + b, 0);
-  let x = SIGN.x + SIGN.w / 2 - all / 2; return [...s].map((c, i) => { const o = { c, size, x: x + w[i] / 2, y, color, w: w[i] }; x += w[i]; return o; }).filter(o => o.c !== " ");
+// ── words ────────────────────────────────────────────────────────────
+function say(t, a, b, rows, { x = 112, y = 540, size = 118, sub, align = "left", color = "#fff", subAt = .5, width } = {}) {
+  if (t < a || t > b) return; const end = 1 - ss(b - .3, b, t), lh = size * 1.06, all = rows.length * lh + (sub ? 44 + sub.length * 58 : 0); let yy = y - all / 2 + size * .8;
+  out.textAlign = align; out.textBaseline = "alphabetic";
+  rows.forEach((s, i) => { const k = ease((t - a - i * .09) / .6); out.save(); out.beginPath(); out.rect(0, yy - size, W, size * 1.32); out.clip(); out.globalAlpha = end * clamp(k * 1.6); out.font = `700 ${size}px Fig`; out.letterSpacing = `${-size * .024}px`; out.fillStyle = Array.isArray(color) ? color[i] : color; out.fillText(s, x, yy + (1 - k) * size * .9); out.restore(); yy += lh; });
+  yy += 26; (sub || []).forEach((s, i) => { const k = ss(0, .45, t - a - subAt - i * .08); out.globalAlpha = end * k; out.font = "400 43px Fig"; out.letterSpacing = "0px"; out.fillStyle = "rgba(255,255,255,.80)"; out.fillText(s, x, yy); yy += 58; }); out.globalAlpha = 1;
 }
-const mid = SIGN.y + SIGN.h / 2, two = (a, b, sa = 210, sb = 210, ca = INK, cb = INK) => [...row(a, sa, mid - 104, ca), ...row(b, sb, mid + 104, cb)];
-function letter(o, x = o.x, y = o.y, size = o.size, rot = 0, sy = 1, lift = 0) {
-  g.save(); g.translate(x, y); g.rotate(rot); g.scale(1, sy); g.font = `${size}px Bebas`; g.textAlign = "center"; g.textBaseline = "alphabetic"; const b = size * .35;
-  g.fillStyle = "rgba(120,60,10,.26)"; g.fillText(o.c, 5 + lift * 14, b + 6 + lift * 18); g.fillStyle = o.color; g.fillText(o.c, 0, b); g.restore();
+const names = ["Plex", "Jellyfin", "Emby", "Kodi"], GREEN = "#6ff0a5", YELLOW = "#ffd769";
+// ── light behind the windows: a colour for each part of the film ─────
+const lights = [[0, "#1fa574", 1420, 400], [13, "#3a6be0", 960, 620], [18.5, "#56637a", 960, 540], [21.6, "#1fa574", 960, 540], [24, "#7d4fd6", 960, 700], [32, "#c98f1d", 1350, 420], [44, "#2590cc", 1400, 420], [51, "#7d4fd6", 1400, 480], [57, "#1fa574", 1400, 440], [66.6, "#1fa574", 960, 520]];
+let tint = [6, 8, 10];
+function backdrop(t) {
+  let i = lights.length - 1; while (i && t < lights[i][0]) i--; const a = lights[Math.max(0, i - 1)], b = lights[i], k = i ? ss(b[0], b[0] + 1.1, t) : 1, c = new T.Color(a[1]).lerp(new T.Color(b[1]), k), x = mix(a[2], b[2], k), y = mix(a[3], b[3], k), rgb = [c.r, c.g, c.b].map(v => Math.round(255 * new T.Color(v, v, v).convertLinearToSRGB().r)).join();
+  tint = rgb.split(",").map(v => Math.round(5 + v * .115)); out.globalAlpha = 1; out.fillStyle = "#07090b"; out.fillRect(0, 0, W, H); const g = out.createRadialGradient(x, y, 0, x, y, 1350); g.addColorStop(0, `rgba(${rgb},1)`); g.addColorStop(.45, `rgba(${rgb},.40)`); g.addColorStop(1, `rgba(${rgb},0)`); out.fillStyle = g; out.fillRect(0, 0, W, H);
 }
-// a messy name: the junk falls down, the rest moves together
-function mess(rows, size, junkAt, moveAt, clean, late) {
-  const all = rows.flatMap(([s, y, keep]) => { const L = row(s, size, y); return L.map((o, i) => ({ ...o, keep: keep && keep[[...s].slice(0, 99).map((c, j) => c === " " ? -1 : j).filter(j => j >= 0)[i]] === "1" })); });
-  const junk = all.filter(o => !o.keep), kept = all.filter(o => o.keep), goal = clean.filter(o => !late || !late(o)), extra = clean.filter(o => late && late(o));
-  if (kept.length !== goal.length) throw Error(`${kept.map(o => o.c).join("")} / ${goal.map(o => o.c).join("")}`);
-  junk.forEach((o, i) => { o.at = junkAt + .95 * (o.x - 300) / 1400 + .16 * rnd(); o.vx = (rnd() - .5) * 190; o.vr = (rnd() - .5) * 9; o.rest = GROUND + 8 + rnd() * 44; o.lie = (rnd() < .5 ? 1 : -1) * (1.2 + rnd() * .7); });
-  return { junk, draw(t) {
-    kept.forEach((o, i) => { const q = goal[i], k = io((t - moveAt - (q.color === RED ? 0 : .22 + i * .01)) / .6); letter({ ...q, color: q.color === RED && k < .5 ? INK : q.color }, mix(o.x, q.x, k), mix(o.y, q.y, k), mix(o.size, q.size, k), 0, 1, Math.sin(k * Math.PI)); });
-    extra.forEach((o, i) => { const k = (t - moveAt - .84 - i * .03) / .2; if (k > 0) letter(o, o.x, o.y, o.size, 0, clamp(back(k), 0, 1.2)); });
-    junk.forEach(o => { if (t < o.at) letter(o, o.x + (t > o.at - .25 ? 3 * Math.sin(t * 90 + o.x) : 0)); });
-  }, fall(t, fade = 1) { junk.forEach(o => { const u = t - o.at; if (u < 0) return; const G = 2300, d = o.rest - o.y, T1 = Math.sqrt(2 * d / G), T2 = .3; let y, x = o.x, r;
-    if (u < T1) { y = o.y + G * u * u / 2; r = o.vr * u; x += o.vx * u; } else { const v = clamp((u - T1) / T2); y = o.rest - 4 * 52 * v * (1 - v); x += o.vx * (T1 + T2 * v * .7); r = mix(o.vr * T1, Math.round(o.vr * T1 / Math.PI) * Math.PI + o.lie, v); }
-    g.globalAlpha = fade; letter({ ...o, color: u < T1 ? INK : "#0d0908" }, x, y, o.size * mix(1, .74, clamp(u / T1)), r, mix(1, .5, clamp((u - T1) / T2))); g.globalAlpha = 1; }); } };
+const MAIN = [1120, 830], P2 = n => String(n).padStart(2, "0"), P3 = n => String(n).padStart(3, "0");
+export async function seek(t) {
+  pool.forEach(w => { w.g.visible = false; });
+  // 1. the messy names, then the clean ones
+  if (t < 13.6) {
+    const a = 1 - ss(12.55, 12.95, t), rows = t < 6.9 ? 0 : Math.min(5, 1 + Math.floor((t - 6.9) / .34));
+    const pose = track(t, [[0, { fx: 560, fy: 420, x: 1350, y: 1500, z: 1.1, rx: 34, ry: -30 }], [.2, { fx: 180, fy: 250, x: 1350, y: 520, z: 2.95, rx: 3, ry: -11 }, 1.7], [5.0, { fx: 800, fy: 210, x: 1330, y: 480, z: 1.45, rx: 3, ry: -10 }, 1.0], [6.6, { fx: 905, fy: 372, x: 1345, y: 550, z: 2.62, rx: 2, ry: -8 }, 1.1]]);
+    await show(0, { pic: `movie-${rows}`, size: MAIN, pose, a, focus: t < 5 ? [27, 170, 301, 152] : [716, 176, 370, 304], dim: t < 5 ? ss(1.9, 2.3, t) : ss(8.8, 9.2, t), cursor: t > 4.7 && t < 7.4 ? path(t, [[0, [640, 420]], [5.0, [1040, 50], 1.1]]) : null, press: t - 6.35, sweep: mix(-.3, 1.4, ss(.6, 2.4, t)) });
+  }
+  // 2. all kinds
+  if (t > 12.8 && t < 19) { const k = i => ease((t - 12.95 - i * .14) / 1.0), q = ss(18.4, 18.9, t); for (const [i, n, x, ry, d] of [[1, "tv", 420, 24, -260], [2, "anime", 1500, -24, -260], [3, "movie-5", 960, 0, 0]]) await show(i, { pic: n, size: MAIN, pose: { fx: 560, fy: 400, x: mix(960, x, k(i - 1)), y: 690 + (1 - k(i - 1)) * 700, z: i === 3 ? .86 : .82, ry: ry + .4 * Math.sin(t * .4), rx: 4, d }, a: (1 - q) * clamp(k(i - 1) * 2), sweep: mix(-.3, 1.4, ss(13.8, 15.4, t)) }); }
+  // 3. not sure
+  if (t > 23.8 && t < 32.4) { const k = ease((t - 24.1) / 1.0), q = ss(31.9, 32.3, t), done = ss(29.6, 29.9, t); await show(0, { pic: "match", size: [920, 480], pose: { fx: 460, fy: 215, x: 960, y: 700 + (1 - k) * 700, z: 1.7, rx: mix(20, 4, k), ry: .5 * Math.sin(t * .4) }, a: (1 - q) * clamp(k * 2), focus: done ? [24, 106, 414, 192] : [24, 106, 864, 192], dim: Math.max(ss(26, 26.4, t) * .8, done), cursor: t > 27.4 ? path(t, [[0, [560, 380]], [28.1, [300, 269], 1.0]]) : null, press: t - 29.4, sweep: mix(-.3, 1.4, ss(24.8, 26.2, t)) }); }
+  // 4. subtitles
+  if (t > 31.8 && t < 44.5) {
+    let n = "player-found", next, k; if (t > 37.4) { n = `player-move-${P2(Math.round(clamp((t - 37.4) / 1.2) * 36))}`; } if (t > 38.65) { n = "player-fixed"; next = null; } if (t > 40.6) { n = `play-${P3(clamp(Math.floor((t - 40.6) * 23.8), 0, 65))}`; }
+    const pose = track(t, [[31.8, { fx: 500, fy: 380, x: 1380, y: 1500, z: 1.1, rx: 30, ry: -26 }], [32.0, { fx: 300, fy: 150, x: 1220, y: 400, z: 2.0, rx: 3, ry: -9 }, 1.3], [35.4, { fx: 640, fy: 160, x: 1230, y: 400, z: 1.75, rx: 3, ry: -9 }, 1.0], [37.1, { fx: 540, fy: 565, x: 1330, y: 600, z: 1.62, rx: 2, ry: -7 }, .9], [39.8, { fx: 500, fy: 380, x: 1290, y: 540, z: 1.12, rx: 3, ry: -9 }, 1.0]]);
+    await show(1, { pic: n, next, k, size: [1000, 760], title: "Test Subtitles", pose, a: 1 - ss(44, 44.4, t), focus: t < 37 ? [10, 46, 980, 60] : [10, 540, 980, 92], dim: t < 37 ? ss(33.4, 33.8, t) * (1 - ss(36.7, 37, t)) : ss(37.2, 37.6, t) * (1 - ss(39.6, 40, t)), cursor: t > 35 && t < 37.9 ? path(t, [[0, [700, 330]], [35.4, [948, 79], 1.2]]) : null, press: t - 36.85, sweep: mix(-.3, 1.4, ss(32.6, 34, t)) });
+  }
+  // 5. missing episodes
+  if (t > 43.8 && t < 51.4) { const pose = track(t, [[43.8, { fx: 480, fy: 330, x: 1380, y: 1500, z: 1.1, rx: 30, ry: -26 }], [44.0, { fx: 335, fy: 505, x: 1330, y: 540, z: 2.0, rx: 3, ry: -9 }, 1.3]]); await show(0, { pic: "library", size: [960, 660], title: "Check My Library", pose, a: 1 - ss(50.9, 51.3, t), focus: [14, 446, 640, 134], dim: ss(45.6, 46, t), sweep: mix(-.3, 1.4, ss(44.7, 46, t)) }); }
+  // 6. the servers
+  if (t > 50.8 && t < 57.4) { const i = clamp(Math.floor((t - 52.2) / .75), 0, 3), pose = track(t, [[50.8, { fx: 430, fy: 320, x: 1380, y: 1500, z: 1.1, rx: 30, ry: -26 }], [51.0, { fx: 520, fy: 396, x: 1330, y: 540, z: 1.72, rx: 3, ry: -9 }, 1.2]]); await show(1, { pic: "server-" + names[i].toLowerCase(), size: [860, 640], title: "Settings", pose, a: 1 - ss(56.9, 57.3, t), focus: [186, 290, 658, 222], dim: ss(52, 52.3, t) * .8, sweep: mix(-.3, 1.4, ss(51.6, 52.8, t)) }); }
+  // 7. free
+  if (t > 56.8 && t < 67.2) { const pro = t > 62.3, pose = track(t, [[56.8, { fx: 430, fy: 280, x: 1380, y: 1500, z: 1.1, rx: 30, ry: -26 }], [57.0, { fx: 520, fy: 330, x: 1370, y: 560, z: 1.62, rx: 3, ry: -9 }, 1.3], [61.8, { fx: 520, fy: 110, x: 1370, y: 540, z: 1.66, rx: 3, ry: -9 }, 1.1]]); await show(0, { pic: "own", next: "pro", k: ss(62.1, 62.5, t), size: [860, 560], title: "Settings", pose, a: 1 - ss(66.6, 67, t), focus: pro ? [186, 18, 660, 184] : [186, 258, 660, 176], dim: pro ? ss(62.7, 63, t) : ss(58.4, 58.8, t) * (1 - ss(61.7, 62, t)), sweep: mix(-.3, 1.4, ss(57.8, 59, t)) }); }
+  // 8. the end: six styles behind the name
+  if (t > 66.6) { const S = ["classic", "marquee", "departures", "ink", "mixtape", "dusk"]; for (let i = 0; i < 6; i++) { const k = ease((t - 66.8 - i * .09) / 1.2), col = i % 3 - 1, row = i / 3 | 0; await show(i, { pic: "style-" + S[i], size: MAIN, pose: { fx: 560, fy: 415, x: 960 + col * 660 + (row ? 60 : -60), y: 250 + row * 590 + (1 - k) * 620, z: .54, rx: 10, rz: -4, ry: 0 }, a: k * mix(1, .34, ss(68, 68.8, t)) }); } }
+  gl.render(scene, cam); backdrop(t); out.drawImage(gl.domElement, 0, 0);
+  const shade = (a, side) => { if (a <= 0) return; const g = side ? out.createLinearGradient(0, 0, 1000, 0) : out.createRadialGradient(960, 540, 100, 960, 540, 1100); if (side) { g.addColorStop(0, `rgba(${tint},${.94 * a})`); g.addColorStop(.55, `rgba(${tint},${.80 * a})`); g.addColorStop(1, `rgba(${tint},0)`); } else { g.addColorStop(0, `rgba(6,10,9,${.88 * a})`); g.addColorStop(1, `rgba(6,10,9,${.35 * a})`); } out.fillStyle = g; out.fillRect(0, 0, W, H); };
+  shade(ss(1, 2, t) * (1 - ss(12.6, 13, t)) + ss(32.6, 33.2, t) * (1 - ss(43.9, 44.3, t)) + ss(44.6, 45.2, t) * (1 - ss(50.8, 51.2, t)) + ss(51.6, 52.2, t) * (1 - ss(56.8, 57.2, t)) + ss(57.6, 58.2, t) * (1 - ss(66.5, 66.9, t)), true); shade(ss(67.8, 68.8, t), false);
+  say(t, 1.5, 5.2, ["Messy", "in."]); say(t, 7.0, 12.9, ["Clean", "out."], { sub: ["Every new name,", "before anything moves."], color: ["#fff", GREEN], subAt: 1.6 });
+  say(t, 13.7, 18.5, ["Movies, TV shows, anime."], { x: 960, y: 170, align: "center", size: 116 });
+  say(t, 19.0, 21.6, ["Most renamers", "stop here."], { x: 960, align: "center", size: 168 }); say(t, 21.7, 24, ["PathRenamer", "keeps going."], { x: 960, align: "center", size: 168, color: ["#fff", GREEN] });
+  say(t, 24.8, 29.7, ["Not sure? It asks."], { x: 960, y: 170, align: "center", size: 124 }); say(t, 29.8, 32, ["And it remembers."], { x: 960, y: 170, align: "center", size: 124, color: GREEN });
+  say(t, 33.0, 37.1, ["Subtitles", "too early?"], { size: 112 }); say(t, 37.3, 44, ["One click."], { size: 116, color: GREEN, sub: ["It listens to the film", "and moves them all."], subAt: 1.4 });
+  if (t > 33.4 && t < 44.2) { out.globalAlpha = .62 * ss(33.4, 33.9, t) * (1 - ss(43.8, 44.2, t)); out.font = "400 25px Fig"; out.letterSpacing = "0px"; out.textAlign = "left"; out.fillStyle = "#fff"; out.fillText("Film in the player: Tears of Steel, © Blender Foundation, CC BY 3.0", 112, 1024); out.globalAlpha = 1; }
+  say(t, 45.0, 51, ["It finds", "missing", "episodes."], { size: 116 });
+  if (t > 51.6 && t < 57.1) { const e = 1 - ss(56.8, 57.1, t); say(t, 51.6, 57.1, ["Works with"], { size: 62, y: 262 }); names.forEach((n, i) => { const on = ss(0, .2, t - 52.2 - i * .75); out.globalAlpha = e * mix(.24, 1, on) * ss(51.8, 52.1, t); out.font = "700 118px Fig"; out.letterSpacing = "-3px"; out.textAlign = "left"; out.fillStyle = "#fff"; out.fillText(n, 112, 432 + i * 136); }); out.globalAlpha = 1; }
+  say(t, 58.0, 62.1, ["The whole", "app can", "be free."], { size: 116, color: ["#fff", "#fff", GREEN], sub: ["Use your own", "OpenSubtitles account."], subAt: .9 });
+  say(t, 62.4, 66.8, ["No account?", "Pro, $5", "a year."], { size: 108, sub: ["It only costs you", "because it costs us."], subAt: .9 });
+  if (t > 68.2) { const k = ease((t - 68.2) / .7); out.globalAlpha = k; out.drawImage(icon, 960 - 74, 270 + (1 - k) * 60, 148, 148); out.globalAlpha = 1; say(t, 68.4, 99, ["PathRenamer"], { x: 960, y: 520, align: "center", size: 176 }); say(t, 69.0, 99, ["Free for Windows and Docker"], { x: 960, y: 672, align: "center", size: 62, color: GREEN }); say(t, 69.4, 99, ["royalkiller2222.github.io/PathRenamer"], { x: 960, y: 790, align: "center", size: 52 }); }
+  const b = Math.max(1 - ss(0, .5, t), ss(73.4, 74, t)); if (b) { out.fillStyle = `rgba(0,0,0,${b})`; out.fillRect(0, 0, W, H); }
 }
-const K = (s, words) => { let r = [...s].map(() => "0"), from = 0; for (const w of words) { const i = s.indexOf(w, from); for (let j = 0; j < w.length; j++) r[i + j] = "1"; from = i + w.length; } return r.join(""); };
-const y3 = [mid - 132, mid, mid + 132], a1 = "DUNE.PART.TWO.2024.2160P", b1 = "THE.OFFICE.US.S02E01.720P";
-const dune = mess([[a1, y3[0], K(a1, ["DUNE", "PART", "TWO", "2024"])], ["WEB-DL.DDP5.1.ATMOS", y3[1]], ["H265-FLUX.MKV", y3[2]]], 150, 6, 7.25, two("DUNE PART TWO", "(2024)", 214, 214, INK, RED), o => "()".includes(o.c));
-const office = mess([[b1, y3[0], K(b1, ["THE", "OFFICE", "S02E01"])], ["WEB-DL.AAC2.0", y3[1]], ["X264-GRP.MKV", y3[2]]], 150, 14.6, 15.8, two("THE OFFICE S02E01", "THE DUNDIES", 200, 200, INK, RED), o => o.color === RED);
-const plain = L => ({ letters: L });
-const signs = [[0, dune], [12, office], [19, plain(two("MOST RENAMERS", "STOP HERE."))], [24, plain(two("NOT SURE?", "IT ASKS YOU.", 210, 210, INK, RED))],
-  [31, plain(two("SUBTITLES", "TOO EARLY?"))], [36, plain(two("IT LISTENS", "AND FIXES THEM.", 210, 210, INK, RED))], [41, plain(two("IT FINDS", "MISSING EPISODES.", 210, 210, INK, RED))],
-  [47, plain(two("ONE NAME.", "ALL FOUR READ IT.", 210, 210, INK, RED))], [53, plain(two("THE WHOLE APP", "CAN BE FREE.", 210, 210, INK, RED))], [64, plain(two("PATHRENAMER", "FREE DOWNLOAD", 226, 190, RED, INK))]];
-const first = s => s.letters || null;
-function drawSign(t) {
-  let i = signs.length - 1; while (i && t < signs[i][0]) i--; const [at, s] = signs[i], u = t - at;
-  const flip = (L, u, inn) => L.forEach(o => { const k = clamp((u - (o.x - SIGN.x) / SIGN.w * .32) / .17); const v = inn ? k : 1 - k; if (v > .01) letter(o, o.x, o.y, o.size, 0, v); });
-  if (i && u < .55) { const p = signs[i - 1][1]; flip(p.letters || p.final, u, false); }
-  if (s.letters) i ? flip(s.letters, u - .17, true) : flip(s.letters, 9, true);
-  else if (i && u < .7) flip(s.start, u - .17, true); else s.draw(t);
-}
-dune.final = two("DUNE PART TWO", "(2024)", 214, 214, INK, RED); office.final = two("THE OFFICE S02E01", "THE DUNDIES", 200, 200, INK, RED);
-office.start = [...row(b1, 150, y3[0]), ...row("WEB-DL.AAC2.0", 150, y3[1]), ...row("X264-GRP.MKV", 150, y3[2])];
-
-// ── the stage ────────────────────────────────────────────────────────
-const fold = canvas(STAGE.w / 2 + 60, STAGE.h, (g, w, h) => { for (let x = 0; x < w; x++) { const v = .5 + .5 * Math.sin(x / 11.5 + Math.sin(x / 47)); g.fillStyle = `rgb(${66 + 128 * v ** 1.4},${8 + 16 * v},${14 + 18 * v})`; g.fillRect(x, 0, 1, h); }
-  const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, "rgba(0,0,0,.42)"); q.addColorStop(.25, "rgba(0,0,0,0)"); q.addColorStop(.8, "rgba(0,0,0,.05)"); q.addColorStop(1, "rgba(0,0,0,.5)"); g.fillStyle = q; g.fillRect(0, 0, w, h); g.fillStyle = "#d9a544"; g.fillRect(0, h - 26, w, 9); for (let x = 0; x < w; x += 7) g.fillRect(x, h - 17, 3, 13); });
-const CX = 960, sx = STAGE.x, sy = STAGE.y, sw = STAGE.w, sh = STAGE.h;
-function gold(rows, a, size = 104) { if (a <= 0) return; g.globalAlpha = a; rows.forEach((s, i) => { const y = sy + sh / 2 + size * .33 + (i - (rows.length - 1) / 2) * size * 1.16 - 6; text(g, s, CX + 5, y + 7, `${size}px Shrik`, "rgba(30,0,4,.75)"); const q = g.createLinearGradient(0, y - size * .75, 0, y + 10); q.addColorStop(0, "#fff0b8"); q.addColorStop(1, "#eeb142"); text(g, s, CX, y, `${size}px Shrik`, q); }); g.globalAlpha = 1; }
-const backdrop = (a = "#142b3b", b = "#0a141d") => { const q = g.createRadialGradient(CX, sy + 90, 60, CX, sy + 160, 900); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(sx, sy, sw, sh); };
-const F = n => `${n}px Barlow`;
-function pinocchio(x, y, w, h, kind) { g.save(); box(g, x, y, w, h, 6); g.clip(); g.fillStyle = kind ? "#22413c" : "#d98a3d"; g.fillRect(x, y, w, h); g.fillStyle = kind ? "#e9b862" : "#f4e0b4"; g.beginPath(); g.arc(x + w * .36, y + h * .43, w * .23, 0, 7); g.fill();
-  g.fillStyle = kind ? "#c78a3d" : "#7c3a20"; if (kind) { g.save(); g.translate(x + w * .5, y + h * .46); g.rotate(-.1); g.fillRect(0, -7, w * .42, 14); g.beginPath(); g.arc(w * .42, -10, 11, 0, 7); g.arc(w * .36, -19, 9, 0, 7); g.fillStyle = "#7fae5a"; g.fill(); g.restore(); } else { g.beginPath(); g.moveTo(x + w * .52, y + h * .39); g.lineTo(x + w * .95, y + h * .44); g.lineTo(x + w * .52, y + h * .49); g.fill(); g.beginPath(); g.moveTo(x + w * .1, y + h * .28); g.lineTo(x + w * .42, y + h * .04); g.lineTo(x + w * .62, y + h * .3); g.fill(); }
-  g.fillStyle = "#241510"; g.beginPath(); g.arc(x + w * .43, y + h * .39, w * .035, 0, 7); g.fill(); g.fillStyle = kind ? "#8d3a2b" : "#a83a24"; g.beginPath(); g.moveTo(x + w * .02, y + h); g.lineTo(x + w * .2, y + h * .66); g.lineTo(x + w * .54, y + h * .66); g.lineTo(x + w * .72, y + h); g.fill(); g.restore(); }
-function asks(t) { backdrop(); const k = ss(27.6, 27.9, t);
-  [[sx + 54, "2019", 0], [sx + 794, "2022", 1]].forEach(([x, year, i]) => { const y = sy + 40, w = 692, h = 300; g.globalAlpha = i ? 1 : mix(1, .3, k); g.fillStyle = i && k ? "#fff" : PAPER; box(g, x, y, w, h, 10); g.fill(); pinocchio(x + 16, y + 16, 196, h - 32, i); text(g, "PINOCCHIO", x + 238, y + 104, "104px Bebas", INK, "left"); text(g, year, x + 238, y + 216, "124px Bebas", RED, "left"); g.globalAlpha = 1;
-    if (i && k > 0) { g.strokeStyle = AMBER; g.lineWidth = 12 * k; box(g, x - 6, y - 6, w + 12, h + 12, 14); g.stroke(); } if (i) { const s = ss(28.0, 28.2, t); g.globalAlpha = s; g.fillStyle = "#0b7a43"; box(g, x + 236, y + 232, 420, 52, 26); g.fill(); text(g, "Picked and remembered", x + 446, y + 270, F(36), "#fff"); g.globalAlpha = 1; } }); }
-const talk = [[0, 150], [210, 120], [400, 190], [650, 100], [820, 170], [1040, 90]], wave = [...Array(160)].map(() => .3 + .7 * rnd());
-function listens(t) { backdrop("#15303c", "#091219"); const x = sx + 318, k = io((t - 36.4) / .9), off = mix(-92, 0, k), y1 = sy + 34, y2 = sy + 152;
-  text(g, "Voices", sx + 44, y1 + 66, F(58), MINT, "left"); text(g, "Subtitles", sx + 44, y2 + 66, F(58), AMBER, "left"); g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x - 10, y1, 1210, 96); g.fillRect(x - 10, y2, 1210, 96);
-  g.save(); g.beginPath(); g.rect(x - 10, y1, 1210, 330); g.clip(); talk.forEach(([a, w]) => { for (let q = 0; q < w; q += 12) { const e = 80 * wave[(a + q) / 2 % 160 | 0] * Math.sin(Math.PI * (q + 10) / (w + 14)) ** .5; g.fillStyle = MINT; box(g, x + 40 + a + q, y1 + 48 - e / 2, 7, e, 3); g.fill(); }
-    g.fillStyle = AMBER; box(g, x + 40 + a + off, y2 + 14, w, 68, 8); g.fill(); g.fillStyle = "rgba(60,30,0,.75)"; g.fillRect(x + 56 + a + off, y2 + 32, w - 32, 9); g.fillRect(x + 56 + a + off, y2 + 54, (w - 32) * .66, 9); }); g.restore();
-  const a = 1 - ss(36.2, 36.4, t), b = ss(37.2, 37.4, t); g.globalAlpha = a; text(g, "The subtitles come 7.5 seconds too early.", CX, sy + 336, F(62), "#fff"); g.globalAlpha = b; text(g, "Now they fit.", CX, sy + 336, F(66), MINT); g.globalAlpha = 1; }
-const gone = [5, 9, 10, 11];
-function season(t) { backdrop(); const k = ss(43, 43.3, t); text(g, "The Office, season 2", sx + 44, sy + 74, F(58), "#fff", "left"); g.globalAlpha = k; text(g, "4 missing", sx + sw - 44, sy + 74, F(62), AMBER, "right"); g.globalAlpha = 1;
-  for (let i = 0; i < 22; i++) { const x = sx + 44 + (i % 11) * 133, y = sy + 108 + (i / 11 | 0) * 132, m = gone.includes(i + 1), q = m ? k : 0; g.globalAlpha = mix(1, .0, q); g.fillStyle = PAPER; box(g, x, y, 121, 118, 8); g.fill(); text(g, i + 1, x + 60, y + 86, "82px Bebas", INK); g.globalAlpha = q; if (q) { g.strokeStyle = AMBER; g.lineWidth = 6; g.setLineDash([15, 10]); box(g, x + 3, y + 3, 115, 112, 8); g.stroke(); g.setLineDash([]); text(g, i + 1, x + 60, y + 86, "82px Bebas", AMBER); } g.globalAlpha = 1; } }
-function four(t) { backdrop("#10222c", "#070e13"); ["Plex", "Jellyfin", "Emby", "Kodi"].forEach((n, i) => { const x = sx + 40 + i * 369, y = sy + 46, on = ss(0, .12, t - 48 - i * .4), c = ["#e5a00d", "#8f63c9", "#4caf50", "#1f9fd6"][i]; g.fillStyle = "#1a2a33"; box(g, x, y, 353, 290, 12); g.fill(); g.globalAlpha = on; g.fillStyle = PAPER; box(g, x, y, 353, 290, 12); g.fill(); g.fillStyle = c; box(g, x, y + 224, 353, 66, [0, 0, 12, 12]); g.fill(); text(g, "✓", x + 176, y + 274, F(52), "#fff"); g.globalAlpha = 1; text(g, n, x + 176, y + 148, F(84), on > .5 ? INK : "#3d525d"); }); }
-function ticket(x, y, w, h, c, stub) { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, 12); for (const [a, b] of [[x + stub, y], [x + stub, y + h]]) { g.moveTo(a + 16, b); g.arc(a, b, 16, 0, 7, true); } g.fill("evenodd"); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 4; g.setLineDash([4, 11]); line(g, [x + stub, y + 26], [x + stub, y + h - 26]); g.setLineDash([]); }
-function tickets(t) { backdrop("#1a2f3c", "#0a131a"); const x = sx + 30, y = sy + 28, h = 328; ticket(x, y, 900, h, "#f3d58a", 222); text(g, "FREE", x + 111, y + 208, "138px Bebas", RED);
-  ["Renaming, undo, Docker", "Watch folder", "Subtitle test, missing episodes", "Automatic subtitles, with your", "own OpenSubtitles account"].forEach((s, i) => text(g, s, x + 252, y + 66 + i * 57 + (i > 2 ? 6 : 0), F(46), i > 2 ? RED : INK, "left"));
-  const k = back((t - 58.2) / .5), x2 = sx + 954; if (t > 58.2) { g.save(); g.translate(0, (1 - k) * 380); ticket(x2, y, 556, h, "#9fd8cf", 158); text(g, "PRO", x2 + 79, y + 166, "100px Bebas", "#0f3b45"); text(g, "$5 a year", x2 + 79, y + 216, F(32), "#0f3b45");
-    ["No account?", "Pro does it for you."].forEach((s, i) => text(g, s, x2 + 182, y + 82 + i * 57, F(i ? 39 : 52), INK, "left")); ["It only costs you", "because it costs us."].forEach((s, i) => text(g, s, x2 + 182, y + 222 + i * 48, F(37), "#0f3b45", "left")); g.restore(); } }
-const scenes = [[24, 31, asks], [31, 41, listens], [41, 47, season], [47, 53, four], [53, 64, tickets]];
-function drawStage(t) {
-  g.save(); g.beginPath(); g.rect(sx, sy, sw, sh); g.clip(); const s = scenes.find(([a, b]) => t >= a && t < b);
-  let c = 1; if (s) { c = Math.max(1 - io((t - s[0] - .1) / .6), io((t - s[1] + .5) / .5)); if (c < 1) s[2](t); }
-  if (c > 0) { const w = sw / 2 * mix(0, 1, c); for (const side of [0, 1]) { g.save(); if (side) { g.translate(sx + sw, 0); g.scale(-1, 1); } else g.translate(sx, 0); g.drawImage(fold, 0, sy, w + 2, sh); g.restore(); } }
-  if (c === 1 || !s) { gold(["What’s playing", "tonight?"], ss(2.6, 2.9, t) * (1 - ss(5.7, 5.95, t)), 122); gold(["PathRenamer", "fixes the name."], ss(9, 9.3, t) * (1 - ss(11.8, 12, t)), 122); gold(["TV shows", "and anime, too."], ss(16.9, 17.2, t) * (1 - ss(18.8, 19, t)), 122); gold(["PathRenamer", "keeps going."], ss(22.2, 22.4, t) * (1 - ss(23.8, 24, t)), 122); if (t > 64) { gold(["Windows, Docker, NAS", ""], ss(65.4, 65.7, t), 118); g.globalAlpha = ss(65.4, 65.7, t); text(g, "royalkiller2222.github.io/PathRenamer", CX, sy + 296, F(70), "#fff"); g.globalAlpha = 1; } }
-  const q = g.createLinearGradient(0, sy, 0, sy + 46); q.addColorStop(0, "rgba(0,0,0,.55)"); q.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = q; g.fillRect(sx, sy, sw, 46); g.restore();
-}
-// ── the name on the roof ─────────────────────────────────────────────
-const roof = on => canvas(1500, 380, (g) => { g.strokeStyle = "#2b333a"; g.lineWidth = 7; for (let x = 90; x < 1440; x += 132) line(g, [x, 210], [x, 380]); line(g, [40, 300], [1460, 300]); g.font = "196px Shrik"; g.textAlign = "center"; g.lineJoin = "round"; g.fillStyle = on ? "#7c1118" : "#1c0d10"; g.fillText("PathRenamer", 750, 236); if (on) { g.shadowColor = "#ff3d3d"; g.shadowBlur = 46; } g.strokeStyle = on ? "#ffd9c9" : "#3a2226"; g.lineWidth = 7; g.strokeText("PathRenamer", 750, 236); if (on) g.strokeText("PathRenamer", 750, 236); });
-const roofOff = roof(false), roofOn = roof(true);
-
-const world = canvas(W, H, () => {}), g = world.getContext("2d"), small = canvas(240, 135, () => {}), sg = small.getContext("2d");
-function power(t) {                                                 // the sign's light: it flickers on, half dies at "stop here"
-  if (t < .9) return 0; if (t < 1.5) return [1, 0, .7, .15, 1, .4][Math.floor((t - .9) * 10)] ?? 1;
-  if (t > 69.2) return 1 - ss(69.2, 69.8, t); return 1 - .62 * ss(21.2, 21.3, t) * (1 - ss(22.1, 22.2, t));
-}
-export function seek(t) {
-  const L = power(t), far = 1 - io((t - 1.2) / 1.1) + io((t - 63.6) / 1.1), z = mix(1, .705, clamp(far)), ox = W / 2 - 960 * z, oy = H - 1080 * z - 0;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#04070d"; g.fillRect(0, 0, W, H); g.setTransform(z, 0, 0, z, ox, oy);
-  g.drawImage(dark, X0, Y0); g.globalAlpha = L; g.drawImage(lit, X0, Y0); g.globalAlpha = 1;
-  const R = t > 64.6 && t < 69.5 ? 1 : t < 1.5 ? L : 1; g.drawImage(R > .5 ? roofOn : roofOff, 210, -398);
-  g.fillStyle = "#3a3226"; g.fillRect(SIGN.x, SIGN.y, SIGN.w, SIGN.h); g.globalAlpha = .12 + .88 * L; g.drawImage(face, SIGN.x, SIGN.y); g.globalAlpha = 1;
-  g.fillStyle = "rgba(90,60,30,.32)"; for (const y of t < 7.2 || (t > 12.2 && t < 15.8) ? [mid - 66, mid + 66] : [mid]) g.fillRect(SIGN.x, y - 2, SIGN.w, 4);
-  g.save(); g.beginPath(); g.rect(SIGN.x, SIGN.y, SIGN.w, SIGN.h); g.clip(); drawSign(t); g.restore();
-  // the bulbs run only while the sign changes
-  const run = [[1.5, 2.6], [7.2, 8.4], [15.8, 17], [22.2, 24.6], [27.6, 28.4], [36.4, 37.4], [48, 49.8], [63.6, 65.4]].some(([a, b]) => t > a && t < b);
-  bulbs.forEach(([x, y], i) => { const on = L * (run && (i + Math.floor(t * 12)) % 3 === 0 ? .12 : 1); g.fillStyle = on > .5 ? "#fff4d4" : "#6d4c26"; g.beginPath(); g.arc(x, y, 8.5, 0, 7); g.fill(); if (on > .05) { g.globalCompositeOperation = "lighter"; g.globalAlpha = on * .62; g.drawImage(warm, x - 34, y - 34, 68, 68); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; } });
-  drawStage(t); if (L < 1) { g.fillStyle = `rgba(3,6,12,${(1 - L) * .72})`; g.fillRect(STAGE.x - 16, STAGE.y - 6, STAGE.w + 32, STAGE.h + 30); }
-  // wet pavement: the picture above, upside down and blurred
-  g.setTransform(1, 0, 0, 1, 0, 0); const gy = oy + GROUND * z, hh = H - gy; sg.globalAlpha = 1; sg.drawImage(world, 0, 0, W, gy, 0, 0, 240, 135); g.fillStyle = "#0a0f15"; g.fillRect(0, gy, W, hh + 1);
-  g.save(); g.globalAlpha = .5; for (let y = 0; y < hh; y += 3) { const v = y / hh, src = 135 * (1 - v * .62) - 1; g.drawImage(small, 0, src, 240, 1, Math.sin(y * .7 + t * 1.6) * 5 * v - 4, gy + y, W + 8, 3.5); } g.restore();
-  const q = g.createLinearGradient(0, gy, 0, H); q.addColorStop(0, "rgba(4,7,12,.1)"); q.addColorStop(1, "rgba(4,7,12,.72)"); g.fillStyle = q; g.fillRect(0, gy, W, hh + 1);
-  g.setTransform(z, 0, 0, z, ox, oy); if (t < 22) { dune.fall(t); office.fall(t); }
-  // glow around everything bright
-  g.setTransform(1, 0, 0, 1, 0, 0); out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.drawImage(world, 0, 0); sg.drawImage(world, 0, 0, 240, 135); out.globalCompositeOperation = "lighter"; out.globalAlpha = .13; out.imageSmoothingQuality = "high"; out.drawImage(small, -14, -10, W + 28, H + 20); out.globalAlpha = 1; out.globalCompositeOperation = "source-over";
-  const v = out.createRadialGradient(960, 520, 640, 960, 540, 1230); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.5)"); out.fillStyle = v; out.fillRect(0, 0, W, H);
-  const b = Math.max(1 - ss(0, .5, t), ss(69.5, 70, t)); if (b) { out.fillStyle = `rgba(0,0,0,${b})`; out.fillRect(0, 0, W, H); }
-}
-window.seek = seek; window.LEN = LEN; window.ready = true;
+window.seek = seek; window.ready = true;

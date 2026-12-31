@@ -5,8 +5,8 @@ PathRenamer renames your TV shows, movies and anime so Plex, Jellyfin, Emby and 
 **[Download the latest version](https://github.com/Royalkiller2222/PathRenamer/releases/latest)** for Windows: run `PathRenamer-Setup-x.x.x.exe`. On a server, NAS, Linux or Mac: **[use Docker](DOCKER.md)**. Guides and FAQ: **[royalkiller2222.github.io/PathRenamer](https://royalkiller2222.github.io/PathRenamer/)**
 
 <p align="center">
-  <a href="https://royalkiller2222.github.io/PathRenamer/"><img width="720" alt="The PathRenamer film: an unreadable file name on a cinema sign loses its junk letters and reads Dune Part Two (2024)" src="website/static/film/preview.webp" /></a><br>
-  <sub><a href="https://royalkiller2222.github.io/PathRenamer/">Watch the whole film with sound</a> (70 seconds)</sub>
+  <a href="https://royalkiller2222.github.io/PathRenamer/"><img width="720" alt="The PathRenamer film: messy file names in PathRenamer get clean new names, for example Movies, Dune Part Two (2024)" src="website/static/film/preview.webp" /></a><br>
+  <sub><a href="https://royalkiller2222.github.io/PathRenamer/">Watch the whole film with sound</a> (74 seconds)</sub>
 </p>
 
 **The whole app can be free.** Only one thing costs us money when you use it: downloading subtitles for you. Sign in with your own free OpenSubtitles account and that's free too. **Pro** does it without an account.

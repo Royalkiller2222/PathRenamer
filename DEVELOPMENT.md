@@ -319,14 +319,15 @@ The website is plain HTML in [`website/`](website/), built by
 `.github/workflows/pages.yml` on every push to `main` that changes it.
 Prices, links and the address live in `website/site.json`.
 
-The film on the start page is made by code too, in [`website/film-source/`](website/film-source/):
-`film.js` draws every moment of the cinema on a canvas (the times and texts are in
-`signs` and `scenes`; nothing moves while there is something to read), `sound.py`
-makes the music and noises (no recordings, so no rights to clear), `render.cjs`
-takes the pictures with Playwright and ffmpeg. To change it, copy `BebasNeue-Regular`,
-`Shrikhand-Regular` and `Barlow-Bold` from `src/looks/fonts` into the folder, serve it
-on port 8755 and render. The page itself uses `static/film/` (film, still picture,
-moving preview for the README) and `static/film.js`.
+The film on the start page is made by code too, in [`website/film-source/`](website/film-source/).
+`shoot.py` photographs real windows of the app, `film.js` flies the camera to them
+with three.js and sets the words (it moves first and then stands still while there is
+something to read), `sound.py` makes the music and noises (no recordings, so no rights
+to clear), `render.cjs` takes the pictures with Playwright and ffmpeg. To change it, run
+`npm install three` there, copy the Figtree fonts from `src/looks/fonts` and the app's
+icon as `icon-192.png` into the folder, serve it on port 8757 and render. The page itself
+uses `static/film/` (film, still picture, moving preview for the README) and
+`static/film.js`. The clip in the player is from Tears of Steel (CC BY 3.0): keep its credit.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub
 Actions**. The site is then at https://royalkiller2222.github.io/PathRenamer/.

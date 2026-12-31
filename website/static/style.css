@@ -1,13 +1,8 @@
 /* PathRenamer website: dark, on a field of slowly drifting stars. */
-@font-face { font-family: Barlow; src: url(fonts/barlow.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Bebas Neue"; src: url(fonts/bebasneue.woff2) format("woff2"); font-display: swap; }
-@font-face { font-family: Shrikhand; src: url(fonts/shrikhand.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Figtree; src: url(fonts/figtree-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: Figtree; src: url(fonts/figtree-regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 :root {
-  --lacquer: #a51d19;
-  --letter: #1b1210;
-  --red: #c4201d;
-  --lightbox: #fff2d2;
-  --gold: #f6c65b;
+  --mint: #6ff0a5;
   /* Dark, over the star background (stars.css, made by build.py) */
   --bg: #090a0f;
   --bg-alt: rgba(27, 39, 53, .55);
@@ -38,7 +33,7 @@ body {
 img { max-width: 100%; height: auto; }
 a { color: var(--accent); text-underline-offset: 2px; }
 a:hover { text-decoration-thickness: 2px; }
-h1, h2, h3 { font-family: Barlow, var(--font); line-height: 1.15; margin: 0 0 .5em; text-wrap: balance; }
+h1, h2, h3 { font-family: Figtree, var(--font); letter-spacing: -.02em; line-height: 1.15; margin: 0 0 .5em; text-wrap: balance; }
 h1 { font-size: clamp(2rem, 5vw, 3.3rem); }
 h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
 h3 { font-size: 1.18rem; }
@@ -198,46 +193,55 @@ section.alt { background: var(--bg-alt); border-block: 1px solid var(--border); 
 @media (prefers-reduced-motion: reduce) { .starfield div { animation: none; } }
 main:focus { outline: none; }
 
-/* The start page goes on where its film ends: the cinema's sign, its curtain and its tickets */
-.film { position: relative; padding: 0; background: #04070d; }
+/* The start page goes on where its film ends: the real windows, slightly tilted, with coloured light behind them */
+.film { position: relative; padding: 0; background: #07090b; }
 .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: calc(100vh - 110px); max-height: calc(100svh - 110px); object-fit: contain; }
-.film-buttons { position: absolute; right: 20px; bottom: 18px; display: flex; gap: 10px; }
-.film-buttons button { font: 700 .95rem/1 Barlow, var(--font); color: #fff; background: rgba(5, 8, 15, .82); border: 1px solid rgba(255, 255, 255, .45); border-radius: 8px; padding: 12px 15px; cursor: pointer; }
-.film-buttons button:hover { background: var(--lacquer); }
-.home .hero { padding: 54px 0 60px; }
-.home main h1 { font-size: clamp(2.3rem, 5.6vw, 3.7rem); }
-.home main h2 { font-size: clamp(1.75rem, 3.6vw, 2.6rem); }
-.servers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; list-style: none; max-width: 860px; margin: 40px auto 18px; padding: 0; }
-.servers li { font: 700 clamp(1.05rem, 2.6vw, 1.7rem)/1 Barlow, var(--font); color: var(--letter); background: var(--lightbox); border-radius: 10px; border-bottom: 14px solid var(--c); padding: 28px 8px 22px; }
-.home .rename .from { font-family: var(--mono); color: #c9d1d0; background: #14191f; border-color: #6d7478; }
-.home .rename .to { color: var(--letter); background: var(--lightbox); border: 0; border-radius: 10px; padding: 20px 22px; font-weight: 600; }
-.home .rename .arrow { color: var(--gold); }
-.marquee { font: 400 clamp(2.1rem, 7vw, 4.6rem)/1 "Bebas Neue", Barlow, var(--font); letter-spacing: .035em; text-align: center; color: var(--letter); background: radial-gradient(ellipse at center, #fffaf0 30%, #f7dfaa 100%) padding-box, linear-gradient(var(--lacquer), var(--lacquer)) border-box; border: 18px dotted #fff0c4; outline: 8px solid var(--lacquer); border-radius: 18px; box-shadow: inset 0 0 0 4px var(--gold), 0 0 60px rgba(255, 205, 110, .22); padding: .34em .4em .22em; margin: 8px 8px 26px; }
-.encore { font: 400 clamp(1.7rem, 4.6vw, 3rem)/1.15 Shrikhand, Barlow, var(--font); text-align: center; color: var(--gold); margin: 0 0 66px; }
-.home .split + .split { margin-top: 72px; }
-.tickets { display: grid; gap: 20px; grid-template-columns: 1.6fr 1fr; margin-top: 30px; }
-.ticket { --paper: #f3d58a; color: var(--letter); background: radial-gradient(circle at 0 92px, transparent 13px, var(--paper) 14px) left / 51% 100% no-repeat, radial-gradient(circle at 100% 92px, transparent 13px, var(--paper) 14px) right / 51% 100% no-repeat; border-radius: 12px; padding: 0 32px 30px; display: flex; flex-direction: column; align-items: flex-start; }
-.ticket.pro { --paper: #9fd8cf; }
-.ticket h3 { font: 400 3.6rem/92px "Bebas Neue", Barlow, var(--font); height: 92px; letter-spacing: .03em; margin: 0 0 20px; padding-top: 5px; align-self: stretch; border-bottom: 3px dotted rgba(27, 18, 16, .45); color: var(--red); }
-.ticket.pro h3 { color: #0f3b45; }
-.ticket h3 small { font: 700 1.05rem/1 Barlow, var(--font); letter-spacing: 0; margin-left: 10px; color: var(--letter); }
-.ticket ul { padding-left: 1.2em; margin: 0 0 22px; }
-.ticket.free ul { columns: 2 250px; column-gap: 34px; }
-.ticket li { margin: 0 0 9px; break-inside: avoid; }
-.ticket li::marker { color: var(--red); }
-.ticket a:not(.button) { color: #0f3b45; }
-.ticket .own { font-weight: 600; background: rgba(255, 255, 255, .5); border-radius: 8px; padding: 14px 16px; margin-bottom: 24px; }
-.ticket .button { margin-top: auto; background: var(--letter); color: #fff; border-color: var(--letter); }
-.tickets + .small { margin-top: 18px; }
+.film-buttons { position: absolute; right: 20px; bottom: 58px; display: flex; gap: 10px; }
+.film-buttons button { font: 700 .95rem/1 Figtree, var(--font); color: #fff; background: rgba(5, 8, 12, .8); border: 1px solid rgba(255, 255, 255, .4); border-radius: 9px; padding: 12px 15px; cursor: pointer; }
+.film-buttons button:hover { background: #1f7d57; }
+.film-credit { margin: 0; padding: 9px 20px; font-size: .8rem; color: var(--muted); text-align: right; }
+.film-credit a { color: inherit; }
+.home main section { overflow: clip; }
+.home .hero { padding: 64px 0 70px; }
+.home main h1 { font-size: clamp(1.95rem, 6.4vw, 4.6rem); line-height: 1.05; letter-spacing: -.03em; }
+.home main h2 { font-size: clamp(2rem, 4.4vw, 3.2rem); line-height: 1.08; letter-spacing: -.028em; }
+.servers { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 44px; list-style: none; margin: 52px auto 14px; padding: 0; font: 700 clamp(1.7rem, 4.4vw, 3rem)/1.2 Figtree, var(--font); letter-spacing: -.025em; }
+.home .rename .from { color: #a3afba; background: #0e1217; border-color: rgba(160, 185, 210, .22); }
+.home .rename .to { color: #eafff3; background: linear-gradient(100deg, #12402e, #17583d); border: 0; padding: 20px 22px; font-weight: 600; }
+.home .rename .arrow { color: var(--mint); }
+.statement { font: 700 clamp(2.4rem, 7.6vw, 5.6rem)/1.04 Figtree, var(--font); letter-spacing: -.034em; text-align: center; text-wrap: balance; margin: 34px 0 110px; }
+.statement span { color: var(--mint); display: block; }
+.home .split { gap: 64px; grid-template-columns: 1fr 1.35fr; }
+.home .split.turn { grid-template-columns: 1.35fr 1fr; }
+.home .split + .split { margin-top: 130px; }
+.home .split .window { position: relative; perspective: 1500px; }
+.home .split .window::before { content: ""; position: absolute; inset: -34% -26%; background: radial-gradient(closest-side, var(--light, #1fa574), transparent); opacity: .62; z-index: -1; }
+.home .split .window img { display: block; width: 100%; transform: rotateY(-11deg) rotateX(3deg); border-color: rgba(255, 255, 255, .2); }
+.home .split.turn .window img { transform: rotateY(11deg) rotateX(3deg); }
+.prices { display: grid; gap: 20px; grid-template-columns: 1.65fr 1fr; margin-top: 34px; }
+.price-card { background: rgba(16, 22, 28, .94); border: 1px solid var(--border); border-radius: 20px; padding: 36px 36px 34px; display: flex; flex-direction: column; align-items: flex-start; }
+.price-card.free { background: linear-gradient(150deg, #165c41, #0f2f26 75%); border-color: rgba(111, 240, 165, .35); }
+.price-card h3 { font-size: clamp(2.4rem, 5vw, 3.6rem); line-height: 1; margin: 0 0 8px; }
+.price-card .note { color: var(--muted); margin: 0 0 22px; }
+.price-card.free .note { color: #b9e6cf; }
+.price-card ul { padding-left: 1.15em; margin: 0 0 24px; }
+.price-card.free ul { columns: 2 250px; column-gap: 34px; }
+.price-card li { margin: 0 0 9px; break-inside: avoid; }
+.price-card li::marker { color: var(--mint); }
+.price-card .own { background: rgba(3, 16, 10, .42); border-radius: 12px; padding: 16px 18px; margin-bottom: 26px; }
+.price-card .button { margin-top: auto; }
+.prices + .small { margin-top: 18px; }
 @media (max-width: 860px) {
-  .tickets { grid-template-columns: 1fr; }
+  .prices, .home .split, .home .split.turn { grid-template-columns: 1fr; }
+  .home .split { gap: 30px; }
+  .home .split + .split { margin-top: 84px; }
   .home .split.turn > :first-child { order: 2; }
+  .home .split .window img, .home .split.turn .window img { transform: none; }
+  .statement { margin: 20px 0 74px; }
 }
 @media (max-width: 640px) {
   .film video { max-height: none; }
   .film-buttons { position: static; padding: 12px 20px 0; }
   .film-buttons button { flex: 1; min-height: 44px; }
-  .servers { grid-template-columns: 1fr 1fr; }
-  .marquee { border-width: 12px; }
-  .ticket { padding: 0 22px 26px; }
+  .price-card { padding: 28px 24px 26px; }
 }
