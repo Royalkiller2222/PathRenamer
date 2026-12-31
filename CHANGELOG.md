@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.1
+
+- Fixed a crash: PathRenamer could close by itself after a window was closed
+  while something still ran in the background, for example a subtitle test.
+
 ## 1.11.0
 
 - **Test Subtitles** (the ▶ button above the preview, Ctrl+T, or double-click a

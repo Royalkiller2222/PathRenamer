@@ -61,6 +61,8 @@ def fail_on_slot_errors(monkeypatch):
     errors = []
     monkeypatch.setattr(sys, "excepthook", lambda *exc: errors.append(exc))
     yield
+    if "ui" in sys.modules:
+        sys.modules["ui"].tidy_up()           # (few tests run long enough for its timer)
     if errors:
         raise errors[0][1]
 
@@ -70,7 +72,10 @@ def qapp(main):
     """One QApplication for every test that builds windows (kept referenced:
     Qt aborts if it is garbage collected while widgets exist)."""
     from PyQt6.QtWidgets import QApplication
-    return QApplication.instance() or QApplication([])
+    import ui
+    app = QApplication.instance() or QApplication([])
+    ui.keep_tidy(app)                         # like the app does
+    return app
 
 
 def make_files(root: Path, *rel_paths: str) -> list:

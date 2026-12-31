@@ -18,7 +18,7 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtCore import (Qt, QThread, pyqtSignal, QObject, QUrl, QTimer, QVariantAnimation,
                           QEasingCurve, QByteArray, QEvent, QRectF)
 from watchfolder import FolderWatcher
-from ui import BackgroundJobs, WrapDelegate, show_in_folder
+from ui import BackgroundJobs, WrapDelegate, keep_tidy, run_in_background, show_in_folder
 import updates
 import startup
 
@@ -147,7 +147,7 @@ class UpdateDialog(QDialog):
         self.progress.setValue(0)
         self.progress.show()
         self.message.setText("Downloading…")
-        threading.Thread(target=self._download, daemon=True).start()
+        run_in_background(self._download)
 
     def _download(self):
         try:
@@ -5174,6 +5174,7 @@ if __name__ == "__main__":
     if "--self-test" in sys.argv[1:]:
         sys.exit(self_test())
     app = QApplication(sys.argv)
+    keep_tidy(app)
     app.setApplicationName("PathRenamer")
     app.setApplicationVersion(APP_VERSION)
     name = _instance_name()

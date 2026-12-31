@@ -230,3 +230,34 @@ def test_the_self_test_of_the_finished_app(main, monkeypatch):
     assert main.self_test() == 0
     monkeypatch.setitem(__import__("sys").modules, "webrtcvad", None)        # left out of the exe
     assert main.self_test() == 1
+
+
+# ── closed windows ───────────────────────────────────────────────────
+def test_only_the_ui_thread_destroys_windows(qapp):
+    """Qt crashes when another thread does it: Python's own clean-up did."""
+    import gc
+    import threading
+    import ui
+    from PyQt6.QtWidgets import QDialog
+    where = []
+
+    class Window(QDialog):
+        def __del__(self):
+            where.append(threading.current_thread() is threading.main_thread())
+
+    closed = Window()
+    closed.itself = closed                    # only the clean-up can find this one
+    del closed
+    busy = threading.Thread(target=lambda: [[[] for _ in range(20000)] for _ in range(20)])
+    busy.start()
+    busy.join()
+    assert not where and not gc.isenabled()
+
+    # A window closed while its work still runs: the work holds the last trace of it
+    go, last = threading.Event(), Window()
+    ui.run_in_background(lambda window=last: go.wait(10))
+    del last
+    go.set()
+    gc.collect()
+    assert _wait_until(qapp, lambda: len(where) == 2)
+    assert where == [True, True]

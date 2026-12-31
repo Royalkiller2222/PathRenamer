@@ -212,6 +212,11 @@ Subtitles, and subtitles that were just downloaded.
   name that thread's object. Let the signal bring its sender.
 - Pass every Qt object that the video player's threads connect to through
   `settle()`, or the window freezes now and then (see there).
+- Start threads with `run_in_background()` (ui.py), never with `threading.Thread`
+  directly, and leave Python's clean-up to `keep_tidy()`. Python would otherwise
+  destroy closed windows in a busy background thread while their timers still
+  fire in the UI thread. That crashed 12 of 13 first test runs on fresh Windows
+  machines, and none on Linux.
 - `QMediaMetaData.keys()` crashes PyQt; ask for one key at a time.
 - Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
 - numpy and webrtcvad are only imported when needed. The Docker version
@@ -313,6 +318,14 @@ The website is plain HTML in [`website/`](website/), built by
 `website/build.py` (no dependencies) and published to GitHub Pages by
 `.github/workflows/pages.yml` on every push to `main` that changes it.
 Prices, links and the address live in `website/site.json`.
+
+The film on the start page is made by code too, in [`website/film-source/`](website/film-source/):
+`film.js` draws every moment of the drive with three.js, `sound.py` makes the music
+and noises (no recordings, so no rights to clear), `render.cjs` takes the pictures
+with Playwright and ffmpeg. To change it, run `npm install three` there, copy the
+Overpass fonts from `src/looks/fonts`, serve the folder on port 8733 and render.
+The page itself uses `static/film/` (film, still picture, moving preview for the
+README) and `static/film.js`.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub
 Actions**. The site is then at https://royalkiller2222.github.io/PathRenamer/.

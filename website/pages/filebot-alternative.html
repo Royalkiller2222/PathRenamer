@@ -23,7 +23,7 @@
       <tr><td>Media servers</td><td>Names for Plex, Jellyfin, Emby and Kodi; asks any of them to scan</td><td>Formats and scripts for each</td></tr>
       <tr><td>Automation</td><td>Built-in watch folder and media server scans (free); automatic subtitles (Pro)</td><td>Command line and scripts, such as its automated media center script</td></tr>
       <tr><td>Subtitle downloads</td><td>OpenSubtitles.com</td><td>OpenSubtitles.com</td></tr>
-      <tr><td>Command line</td><td>Yes, in the Docker version: rename, undo, history, subtitles, scan</td><td>Yes, with a scripting language</td></tr>
+      <tr><td>Command line</td><td>Yes, in the Docker version: rename, undo, history, subtitles, scan, library check</td><td>Yes, with a scripting language</td></tr>
     </tbody>
   </table>
   </div>
@@ -34,6 +34,8 @@
     <li><strong>Made for Plex out of the box.</strong> No format expression to write: movies, TV shows, anime, multi-episode files, daily shows, specials and editions get Plex's names by default.</li>
     <li><strong>See everything first.</strong> Every new name is in the preview before a file moves. Unsure matches are marked, and one right-click fixes a row: new name, episode, or a different match.</li>
     <li><strong>Subtitles from release folders.</strong> <code>Subs\2_English.srt</code> and <code>Spanish (Latin America).srt</code> become <code>Movie (2021).eng.srt</code> and <code>Movie (2021).spa.srt</code>, numbered when there are several in one language.</li>
+    <li><strong>Subtitles that fit.</strong> The built-in player listens for where people talk, tells you whether the subtitles fit, and moves them all with one click. <a href="{{ root }}guides/subtitles-out-of-sync/">How it works</a>.</li>
+    <li><strong>What's missing.</strong> <a href="{{ root }}guides/missing-episodes/">Check My Library</a> lists the episodes you don't have, what you have twice, and what your server can't recognize.</li>
     <li><strong>Undo at any time.</strong> The rename history can put back any earlier rename, even after a restart.</li>
     <li><strong>Automation without scripts.</strong> Point the watch folder at Downloads, tick a box, and new files are renamed, given subtitles, and scanned into Plex, Jellyfin, Emby or Kodi.</li>
     <li><strong>Free, automation included.</strong> Pro is only for automatic subtitle downloads, which cost money to run.</li>

@@ -1,4 +1,6 @@
-PathRenamer 1.11.0 tells you whether your subtitles fit, and which episodes you don't have.
+PathRenamer 1.11.1 fixes a crash: the program could close by itself after you closed a window while something was still running in the background, for example a subtitle test.
+
+New since 1.10.0: PathRenamer tells you whether your subtitles fit, and which episodes you don't have.
 
 **Test your subtitles**
 
@@ -28,4 +30,4 @@ It only looks. Nothing is renamed, moved or deleted until you click a button for
 - Fixed: closing the video window could freeze PathRenamer.
 - Fixed: a Docker watch folder that had been running for weeks didn't recognize newly aired episodes.
 
-All of this is free. Install with **PathRenamer-Setup-1.11.0.exe**, or click **Update to 1.11.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.
+All of this is free. Install with **PathRenamer-Setup-1.11.1.exe**, or click **Update to 1.11.1** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.

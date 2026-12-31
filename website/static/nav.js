@@ -45,6 +45,7 @@
     swapHead(doc);
     parts.forEach(function (s) { document.querySelector(s).replaceWith(document.importNode(doc.querySelector(s), true)); });
     document.body.className = doc.body.className;
+    document.dispatchEvent(new Event("page-shown"));
     if (push) history.pushState({}, "", href);
     var hash = new URL(href, location.href).hash;
     var target = hash && document.getElementById(decodeURIComponent(hash.slice(1)));
