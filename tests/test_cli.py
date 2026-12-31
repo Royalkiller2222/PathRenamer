@@ -152,7 +152,33 @@ def test_watch_renames_without_pro_but_downloads_no_subtitles(home, capsys, monk
     w.handle([video])
     out = capsys.readouterr().out
     assert not video.exists() and "1 new file(s) for movies" in out
-    assert "Downloading subtitles after renaming is part of PathRenamer Pro" in out
+    assert "Your Pro trial has ended" in out and "your own free OpenSubtitles account" in out
+
+
+@pytest.mark.parametrize("account", [{"opensubtitles_username": "me", "opensubtitles_password": "secret"},
+                                     {"opensubtitles_api_key": "my-own-key"}])
+def test_with_an_own_account_automatic_subtitles_need_no_pro(home, capsys, monkeypatch, account):
+    monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", "org")
+    core.cfg_save(dict(core.cfg_load(), subs_auto=True, **ended_trial(), **account))
+    asked = []
+    monkeypatch.setattr(cli, "run_after_rename",
+                        lambda videos, paths, kind, subtitles, server: asked.append(subtitles) or ([], [], []))
+    video = make_files(home / "dl", "Inception.2010.1080p.WEB-DL.mkv")[0]
+    video.write_bytes(b"video")
+    w = _watcher(home)
+    w.start_trial_if_needed()
+    w.handle([video])
+    assert asked and asked[0]["client"].username == account.get("opensubtitles_username", "")
+    assert "Pro" not in capsys.readouterr().out
+
+
+def test_an_own_account_starts_no_trial(home, capsys, monkeypatch):
+    monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", "org")
+    core.cfg_save(dict(core.cfg_load(), subs_auto=True, opensubtitles_username="me"))        # no password yet
+    assert not core.own_subtitle_account(core.cfg_load())
+    core.cfg_save(dict(core.cfg_load(), opensubtitles_password="secret"))
+    _watcher(home).start_trial_if_needed()
+    assert capsys.readouterr().out == "" and not licensing.License(core.cfg_load()).trial_active()
 
 
 def test_subtitles_after_renaming_start_the_trial(home, capsys, monkeypatch):

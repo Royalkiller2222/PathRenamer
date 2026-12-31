@@ -175,7 +175,7 @@ DEFAULTS = {
     "kodi_user": "",
     "kodi_password": "",           # encrypted
     "subs_languages": "English",
-    "subs_auto": False,            # Pro: download missing subtitles after renaming
+    "subs_auto": False,            # download missing subtitles after renaming (own account, or Pro)
     "subs_hearing_impaired": False,
     "subs_fix_timing": True,       # move downloaded subtitles that don't fit the video (needs the window)
     "opensubtitles_api_key": "",   # the user's own key (releases have one built in)
@@ -1304,6 +1304,18 @@ def opensubtitles_from_config(cfg):
     key = (cfg.get("opensubtitles_api_key") or "").strip() or OPENSUBTITLES_APP_KEY
     return OpenSubtitlesClient(key, cfg.get("opensubtitles_username", ""),
                                unprotect(cfg.get("opensubtitles_password", "")), APP_VERSION)
+
+
+def own_subtitle_account(cfg):
+    """True when subtitle downloads count towards the user's own OpenSubtitles
+    account (or API key): then they cost PathRenamer nothing and need no Pro."""
+    return bool((cfg.get("opensubtitles_username") and cfg.get("opensubtitles_password"))
+                or (cfg.get("opensubtitles_api_key") or "").strip())
+
+
+def automatic_subtitles(cfg, lic):
+    """Download missing subtitles after renaming? Free with an account of one's own, else Pro."""
+    return bool(cfg.get("subs_auto")) and (own_subtitle_account(cfg) or lic.allows("subs_auto"))
 
 
 def fingerprints_from_config(cfg):

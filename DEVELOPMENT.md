@@ -320,12 +320,13 @@ The website is plain HTML in [`website/`](website/), built by
 Prices, links and the address live in `website/site.json`.
 
 The film on the start page is made by code too, in [`website/film-source/`](website/film-source/):
-`film.js` draws every moment of the drive with three.js, `sound.py` makes the music
-and noises (no recordings, so no rights to clear), `render.cjs` takes the pictures
-with Playwright and ffmpeg. To change it, run `npm install three` there, copy the
-Overpass fonts from `src/looks/fonts`, serve the folder on port 8733 and render.
-The page itself uses `static/film/` (film, still picture, moving preview for the
-README) and `static/film.js`.
+`film.js` draws every moment of the cinema on a canvas (the times and texts are in
+`signs` and `scenes`; nothing moves while there is something to read), `sound.py`
+makes the music and noises (no recordings, so no rights to clear), `render.cjs`
+takes the pictures with Playwright and ffmpeg. To change it, copy `BebasNeue-Regular`,
+`Shrikhand-Regular` and `Barlow-Bold` from `src/looks/fonts` into the folder, serve it
+on port 8755 and render. The page itself uses `static/film/` (film, still picture,
+moving preview for the README) and `static/film.js`.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub
 Actions**. The site is then at https://royalkiller2222.github.io/PathRenamer/.

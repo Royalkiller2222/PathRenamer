@@ -5,7 +5,7 @@
 -->
 <section class="film" aria-label="The PathRenamer film">
   <video id="film" muted autoplay loop playsinline preload="auto" width="1920" height="1080" poster="{{ root }}film/poster.webp"
-         aria-label="A night drive, 53 seconds. A road sign with the unreadable name dune.part.two.2024.2160p.web-dl.ddp5.1.atmos.h265-flux.mkv loses its clutter and turns into: Movies, Dune Part Two (2024). A barrier says: Most renamers stop here. Behind it, PathRenamer asks which of two films called Pinocchio is meant, moves subtitles that come 7.5 seconds early, and shows four missing episodes. Signs for Plex, Jellyfin, Emby and Kodi. A free lane for everything, and a toll lane for automatic subtitle downloads only.">
+         aria-label="An old cinema at night, 70 seconds. Its sign shows the unreadable name DUNE.PART.TWO.2024.2160P.WEB-DL.DDP5.1.ATMOS.H265-FLUX.MKV; the useless letters fall off and it reads Dune Part Two (2024). Then: The Office S02E01, The Dundies. Most renamers stop here; PathRenamer keeps going. Not sure? It asks you which Pinocchio is meant, 2019 or 2022. Subtitles that come 7.5 seconds too early are moved until they fit. It finds four missing episodes of The Office. Plex, Jellyfin, Emby and Kodi all read the names. The whole app can be free: automatic subtitles with your own OpenSubtitles account, or Pro for $5 a year without one.">
     <source src="{{ root }}film/pathrenamer.mp4" type="video/mp4">
   </video>
   <div class="film-buttons">
@@ -22,9 +22,9 @@
       <a class="button primary" href="{{ root }}download/">Download for Windows</a>
       <a class="button" href="{{ root }}download/#docker">Docker for servers and NAS</a>
     </div>
-    <p class="small">Version {{ version }} · Windows 10 and 11 · Docker · Renaming is free, for good</p>
-    <ul class="gantry" aria-label="Works with">
-      <li>Plex</li><li>Jellyfin</li><li>Emby</li><li>Kodi</li>
+    <p class="small">Version {{ version }} · Windows 10 and 11 · Docker · The whole app can be free</p>
+    <ul class="servers" aria-label="Works with">
+      <li style="--c:#e5a00d">Plex</li><li style="--c:#8f63c9">Jellyfin</li><li style="--c:#4caf50">Emby</li><li style="--c:#1f9fd6">Kodi</li>
     </ul>
     <p class="muted">One name that all four read. After each rename, PathRenamer asks your server to scan, so new files appear in seconds.</p>
   </div>
@@ -32,7 +32,7 @@
 
 <section class="alt" id="how-it-works">
   <div class="wrap">
-    <h2>Would you follow this sign?</h2>
+    <h2>What’s playing tonight?</h2>
     <p class="lead">Release names are full of tags media servers can't use. PathRenamer finds the real title, year and episode, and builds the folders for you. You see every new name before anything moves.</p>
     <div class="rename">
       <div class="row">
@@ -56,7 +56,8 @@
 
 <section>
   <div class="wrap">
-    <p class="roadwork"><strong>Most renamers stop here.</strong> Keep driving.</p>
+    <p class="marquee">Most renamers stop here.</p>
+    <p class="encore">PathRenamer keeps going.</p>
 
     <div class="split">
       <div>
@@ -98,12 +99,11 @@
 
 <section class="alt" id="free">
   <div class="wrap">
-    <h2>Only a paid API has a toll</h2>
-    <p class="lead">What runs on your own PC costs nothing to run, so you don't pay for it. Pro covers the one part that needs a paid service.</p>
-    <div class="lanes">
-      <div class="lane free">
-        <h3>Free</h3>
-        <p class="lane-note">No account, no trial</p>
+    <h2>The whole app can be free</h2>
+    <p class="lead">Everything that runs on your own PC is free, for good. Only one thing costs us money each time you use it: downloading subtitles for you. Use your own OpenSubtitles account for that, and it's free too.</p>
+    <div class="tickets">
+      <div class="ticket free">
+        <h3>Free <small>no trial, no end date</small></h3>
         <ul>
           <li>Renaming movies, TV shows and anime, with undo</li>
           <li>Watch folder: new downloads file themselves</li>
@@ -114,15 +114,14 @@
           <li>Hard links that keep torrents seeding</li>
           <li>Docker for servers and NAS boxes</li>
         </ul>
+        <p class="own">Automatic subtitles are free too, with your own OpenSubtitles account. A free one is enough: sign in once under Settings → Subtitles.</p>
         <a class="button" href="{{ root }}download/">Download free</a>
       </div>
-      <div class="lane toll">
-        <h3>Toll: Pro</h3>
-        <p class="lane-note"><strong>{{ pro_price }}</strong> {{ pro_price_note }}</p>
-        <ul>
-          <li>Missing subtitles downloaded automatically after every rename</li>
-        </ul>
-        <p>Why this costs money: OpenSubtitles charges for every download. Try it free for {{ trial_days }} days.</p>
+      <div class="ticket pro">
+        <h3>Pro <small>{{ pro_price }}</small></h3>
+        <p>For people who don't want an account anywhere: missing subtitles arrive after every rename, and you set up nothing.</p>
+        <p><strong>It only costs you because it costs us.</strong> We pay OpenSubtitles for the downloads. Nothing else in PathRenamer is held back for it.</p>
+        <p>{{ pro_price }} {{ pro_price_note }}. Try it free for {{ trial_days }} days.</p>
         <a class="button" href="{{ root }}pricing/">See Pro</a>
       </div>
     </div>

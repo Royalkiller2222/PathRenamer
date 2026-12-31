@@ -1,127 +1,172 @@
-import * as T from 'three';
-export const LEN=53;
-const W=1920,H=1080, r=new T.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true}); r.setSize(W,H,false); r.outputColorSpace=T.SRGBColorSpace;
-const sc=new T.Scene(), cam=new T.PerspectiveCamera(52,W/H,.1,900);
-const GREEN='#0b7a43', AMBER='#ffb21a', PAPER='#f4f7f2';
-const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), ss=(a,b,t)=>{t=clamp((t-a)/(b-a));return t*t*(3-2*t)}, mix=(a,b,k)=>a+(b-a)*k;
-const outBack=t=>{t=clamp(t);const c=1.9;return 1+(c+1)*(t-1)**3+c*(t-1)**2}, io=t=>{t=clamp(t);return t<.5?8*t**4:1-(-2*t+2)**4/2};
-let seed=5; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-// ── how far the drive has come ──
-await Promise.all(['700 40px O','400 40px O','700 40px M'].map(f=>document.fonts.load(f)));
-const V=[[0,15],[1.9,9],[3.1,1.6],[7.0,1.6],[8.1,31],[11.7,31],[13.0,1.4],[15.1,1.4],[16.3,34],[17.0,30],[18.2,2.2],[20.7,2.2],[21.8,24],[33.2,24],[34.4,30],[35.6,5],[38.6,5],[39.1,-10],[39.5,-120],[40.3,-120],[40.8,0],[41.3,50],[42.2,55],[43.6,2.2],[46.4,2.2],[47.2,60],[47.9,70],[49.2,2],[50,.5],[53,.5]];
-const N=LEN*240+1, D=new Float32Array(N); for(let i=1;i<N;i++){const t=i/240;let k=0;while(k<V.length-2&&t>V[k+1][0])k++;D[i]=D[i-1]+mix(V[k][1],V[k+1][1],ss(V[k][0],V[k+1][0],t))/240}
-const S=t=>{const x=clamp(t,0,LEN-.001)*240,i=Math.floor(x);return D[i]+(D[Math.min(N-1,i+1)]-D[i])*(x-i)};
-// ── drawing on signs ──
-function cv(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=16;return t}
-const rr=(g,x,y,w,h,q)=>{g.beginPath();g.roundRect(x,y,w,h,q)};
-function fit(g,text,font,size,max){do{g.font=font.replace('#',size);size-=2}while(g.measureText(text).width>max&&size>8);return size+2}
-function plate(g,w,h,bg,fg,q=.1){const m=Math.min(w,h);g.fillStyle=bg;rr(g,0,0,w,h,m*q);g.fill();g.strokeStyle=fg;g.lineWidth=m*.028;rr(g,m*.05,m*.05,w-m*.1,h-m*.1,m*q*.75);g.stroke()}
-function sign(w,h,lines,{bg=GREEN,fg='#fff',px=120,left=false,draw}={}){return cv(Math.round(w*px),Math.round(h*px),(g,W,H)=>{plate(g,W,H,bg,fg);g.fillStyle=fg;g.textBaseline='middle';g.textAlign=left?'left':'center';let y=0;const tot=lines.reduce((s,l)=>s+l[1],0),k=H*.8/tot;y=H*.1;for(const [text,size,wt=700,al=1] of lines){g.globalAlpha=al;fit(g,text,wt+' #px O',size*k*.86,W*.88);g.fillText(text,left?W*.07:W/2,y+size*k*.54);y+=size*k}g.globalAlpha=1;draw&&draw(g,W,H)})}
-const mat=(map,o={})=>new T.MeshBasicMaterial({map,transparent:true,...o}), plane=(w,h,m)=>new T.Mesh(new T.PlaneGeometry(w,h),m);
-const steel=new T.MeshBasicMaterial({color:'#56636c'}), dark=new T.MeshBasicMaterial({color:'#20272c'});
-const box=(w,h,d,m,x=0,y=0,z=0)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);return b};
-const things=[]; // {g,from,to,act}
-function put(from,to,z,act){const g=new T.Group();g.position.z=-z;sc.add(g);things.push({g,from,to,act});return g}
-function gantry(g,w,top){for(const x of [-w/2,w/2])g.add(box(.35,top+.6,.35,steel,x,(top+.6)/2,-.4));for(const y of [top+.3,top-1.1])g.add(box(w,.16,.16,steel,0,y,-.5));for(let i=0;i<w/1.4;i++){const b=box(.09,1.95,.09,steel,-w/2+.7+i*1.4,top-.4,-.5);b.rotation.z=i%2?.78:-.78;g.add(b)}}
-// a sign that turns over: messy side, clean side
-function flip(a,b,w,h){const g=new T.Group(),p=plane(w,h,mat(a)),q=plane(w,h,mat(b));q.rotation.x=Math.PI;q.position.z=-.06;p.position.z=.06;const e=box(w*.99,h*.985,.1,dark);g.add(e,p,q);return g}
-const raw=(text,w,h,px=120)=>cv(w*px,h*px,(g,W,H)=>{plate(g,W,H,'#1a1d20','#6d7478',.06);g.fillStyle='#d5dad8';g.textAlign='center';g.textBaseline='middle';fit(g,text,'700 #px M',H*.5,W*.92);g.fillText(text,W/2,H*.54)});
-const band=(w,h)=>{const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{k:{value:-1},a:{value:w/h}},vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;uniform float k,a;void main(){float x=v.x*a-(v.y-.5)*.45-k*(a+1.)+.5;gl_FragColor=vec4(1.,1.,1.,.34*exp(-x*x*9.));}'});return new T.Mesh(new T.PlaneGeometry(w*.985,h*.97),m)};
-// words painted on the road
-const painted=[];
-function paint(from,to,z,text,{w=10.4,l=9,color=PAPER,x=0,fade=.5}={}){const rows=text.split('\n'),t=cv(1536,rows.length*400,(g,W,H)=>{g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';rows.forEach((q,i)=>{g.save();fit(g,q,'700 #px O',390,W*.98);g.fillText(q,W/2,i*400+222);g.restore()});g.globalCompositeOperation='destination-out';for(let i=0;i<1400;i++){g.globalAlpha=rnd()*.5;g.fillRect(rnd()*W,rnd()*H,1+rnd()*5,1+rnd()*3)}});const m=mat(t,{depthWrite:false}),p=plane(w,l*rows.length,m);p.rotation.x=-Math.PI/2;const g=put(from,to,z,T0=>{m.opacity=.96*ss(from,from+fade,T0)*(1-ss(to-.3,to,T0))});p.position.set(x,.03,0);g.add(p);painted.push([from,to,-z-l*rows.length/2-1,-z+l*rows.length/2+1]);return g}
-// ── world ──
-const sky=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{d:{value:0},h:{value:.5}},vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:`varying vec2 v;uniform float d,h;
-void main(){float y=(v.y-h)*2.2;vec3 n0=vec3(.055,.10,.16),n1=vec3(.012,.022,.05);vec3 a=mix(n0,n1,clamp(y*1.3,0.,1.));vec3 g=mix(vec3(1.,.66,.30),vec3(.95,.42,.30),clamp(y*4.,0.,1.));g=mix(g,vec3(.17,.33,.44),clamp(y*2.2-.25,0.,1.));g=mix(g,vec3(.05,.13,.26),clamp(y*1.5-.55,0.,1.));float s=exp(-18.*(pow(v.x-.5,2.)*3.1+pow(max(y,0.)*.5,2.)));g+=vec3(1.,.72,.35)*s*.8*d;gl_FragColor=vec4(pow(mix(a,g,d),vec3(1.)),1.);}`}));sky.renderOrder=-10;sky.frustumCulled=false;sc.add(sky);
-const starG=new T.BufferGeometry(),sp=[];for(let i=0;i<900;i++){const a=(rnd()-.5)*2.4,e=rnd()**1.4*.9+.03;sp.push(Math.sin(a)*600,e*420,-Math.cos(a)*600)}starG.setAttribute('position',new T.Float32BufferAttribute(sp,3));const starM=new T.PointsMaterial({color:'#dfe9ff',size:2.2,sizeAttenuation:false,transparent:true}),stars=new T.Points(starG,starM);sc.add(stars);
-const hills=[];for(const [dist,hh,c0,c1,sd] of [[520,62,'#0b1622','#7a5560',3],[420,40,'#081019','#3c3a4c',9],[330,22,'#050a10','#1d2530',17]]){const sh=new T.Shape();sh.moveTo(-900,-60);for(let x=-900;x<=900;x+=14)sh.lineTo(x,hh*(.5+.3*Math.sin(x*.009+sd)+.16*Math.sin(x*.027+sd*2)+.06*Math.sin(x*.09*sd)));sh.lineTo(900,-60);const m=new T.MeshBasicMaterial({color:c0}),o=new T.Mesh(new T.ShapeGeometry(sh),m);o.userData={dist,a:new T.Color(c0),b:new T.Color(c1)};hills.push(o);sc.add(o)}
-const groundM=new T.MeshBasicMaterial({color:'#070c0f'}),ground=plane(1600,1400,groundM);ground.rotation.x=-Math.PI/2;ground.position.y=-.06;sc.add(ground);
-const roadT=cv(512,512,(g,W,H)=>{g.fillStyle='#1b2126';g.fillRect(0,0,W,H);for(let i=0;i<9000;i++){g.fillStyle=`rgba(${rnd()>.5?'255,255,255':'0,0,0'},${rnd()*.07})`;g.fillRect(rnd()*W,rnd()*H,2,2)}});roadT.wrapS=roadT.wrapT=T.RepeatWrapping;
-const roadShade=new T.ShaderMaterial({uniforms:{m:{value:roadT},o:{value:0},d:{value:0}},vertexShader:'varying vec2 v;varying float z;void main(){v=vec2(position.x,position.y);vec4 q=modelViewMatrix*vec4(position,1.);z=-q.z;gl_Position=projectionMatrix*q;}',fragmentShader:`varying vec2 v;varying float z;uniform sampler2D m;uniform float o,d;void main(){vec3 c=texture2D(m,vec2(v.x*.12,(v.y+o)*.12)).rgb;float l=exp(-pow((z-13.)/20.,2.))*exp(-pow(v.x/7.5,2.));c=c*(.35+2.1*l)+vec3(.16,.15,.10)*l*.5;c=mix(c,vec3(.36,.28,.27)*(.55+c),d*.7);float f=clamp((z-50.)/170.,0.,1.);gl_FragColor=vec4(mix(c,mix(vec3(.05,.085,.13),vec3(.62,.42,.32),d),f),1.);}`});
-const road=new T.Mesh(new T.PlaneGeometry(13,500),roadShade);road.rotation.x=-Math.PI/2;sc.add(road);
-const markM=new T.MeshBasicMaterial({color:'#dfe6e2',transparent:true}),dash=[],edgeM=new T.MeshBasicMaterial({color:'#dfe6e2'}),edges=[];
-for(const x of [-6.1,6.1]){const e=plane(.16,500,edgeM);e.rotation.x=-Math.PI/2;e.position.set(x,.01,0);sc.add(e);edges.push(e)}
-for(let i=0;i<30;i++){const e=plane(.17,3.4,markM);e.rotation.x=-Math.PI/2;e.position.y=.012;sc.add(e);dash.push(e)}
-const cat=[];const catM=new T.MeshBasicMaterial({color:'#ffe9b0'});for(let i=0;i<48;i++){const g=new T.Group();g.add(box(.1,.95,.1,new T.MeshBasicMaterial({color:'#8b979c'}),0,.47,0),box(.13,.16,.05,catM,0,.82,.05));sc.add(g);cat.push(g)}
-const glowT=cv(128,128,(g)=>{const q=g.createRadialGradient(64,64,0,64,64,64);q.addColorStop(0,'rgba(255,255,255,1)');q.addColorStop(.25,'rgba(255,255,255,.35)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(0,0,128,128)});
-const glow=(c,s,o=1)=>{const g=new T.Sprite(new T.SpriteMaterial({map:glowT,color:c,blending:T.AdditiveBlending,transparent:true,depthWrite:false,opacity:o}));g.scale.set(s,s,1);return g};
+/* An old cinema at night. The sign and the stage below it never change their place, and
+   nothing moves while there is something to read. seek(t) draws any moment. */
+export const LEN = 70;
+const W = 1920, H = 1080, out = document.getElementById("c").getContext("2d");
+await Promise.all(["Bebas", "Shrik", "Barlow"].map(f => document.fonts.load(`60px ${f}`)));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k;
+const ss = (a, b, t) => { t = clamp((t - a) / (b - a)); return t * t * (3 - 2 * t); };
+const io = t => { t = clamp(t); return t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; };
+const back = t => { t = clamp(t); return 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; };
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const INK = "#1b1210", RED = "#c4201d", GOLD = "#f6c65b", PAPER = "#fff2d2", MINT = "#7fe3c0", AMBER = "#ffb02e";
+const canvas = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d"), w, h); return c; };
+const box = (g, x, y, w, h, r = 0) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+const line = (g, ...p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+const text = (g, s, x, y, font, color, align = "center") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "alphabetic"; g.fillText(s, x, y); };
 
-// ── 1. the sign nobody can read ──
-{const z=S(3.1)+18.5,g=put(0,8.6,z,t=>{
-  board.position.x=0;const sh=t<3.3?.012*Math.sin(t*61)*(t%1.1<.12?1:.2):0;board.rotation.z=sh;
-  toks.forEach((o,i)=>{const p=o.p;if(o.junk){const u=t-o.at;if(u<=0){p.position.set(o.x,0,.12);p.rotation.set(0,0,0);if(u>-.18)p.position.x+=.05*Math.sin(u*160)}else{const land=-6.05+.2;let y=-10.5*u*u+1.2*u,bn=Math.sqrt((6.05-.2)/10.5)+.06;if(u>bn){const w=u-bn;y=land+Math.max(0,3.2*w-10*w*w)}p.position.set(o.x+o.vx*Math.min(u,1.3),y,.12+Math.min(u,1.2)*o.vz);p.rotation.set(Math.min(u,1.0)*o.rx,Math.min(u,1.1)*o.ry,Math.min(u,.95)*o.rz)}p.material.opacity=1-ss(6.0,6.35,t)}
-   else{const k=io((t-5.35)/.5);p.position.set(mix(o.x,o.to,k),0,.12);p.material.opacity=1-ss(5.8,5.95,t)}});
-  const f=io((t-5.8)/.62);board.rotation.x=-Math.PI*f;clean.visible=f>.02;const pop=1+.06*Math.sin(clamp((t-6.3)/.4)*Math.PI);board.scale.setScalar(pop);shine.material.uniforms.k.value=mix(-.1,1.1,ss(6.4,7.4,t));hold.rotation.z=sh});
- gantry(g,30.5,8.0);const board=new T.Group();board.position.y=6.0;g.add(board);const hold=new T.Group();hold.position.y=6.0;g.add(hold);
- board.add(box(29,2.5,.12,dark));const back=plane(29,2.5,mat(cv(2900,250,(q,W,H)=>plate(q,W,H,'#15181b','#6d7478',.08))));back.position.z=.07;board.add(back);
- const names=[['dune',0],['.part',0],['.two',0],['.2024',0],['.2160p',1],['.web-dl',1],['.ddp5.1',1],['.atmos',1],['.h265',1],['-flux',1],['.mkv',1]],cw=.4625,total=names.reduce((s,n)=>s+n[0].length,0)*cw;let x=-total/2,kw=18*cw,kx=-kw/2;const order=[4,9,6,10,5,8,7],toks=[];
- names.forEach(([n,j],i)=>{const w=n.length*cw,p=plane(w,1.1,mat(cv(Math.round(w*200),220,(q,W,H)=>{q.fillStyle='#e3e7e4';q.font='700 148px M';q.letterSpacing='.5px';q.textBaseline='middle';q.textAlign='center';q.fillText(n,W/2,118)}),{depthWrite:false}));p.renderOrder=3;hold.add(p);const o={p,junk:j,x:x+w/2,at:3.5+order.indexOf(i)*.25,vx:(rnd()-.5)*2.4,vz:1.2+rnd()*2.6,rx:-Math.PI/2+ (0),ry:0,rz:(rnd()-.5)*1.6};if(!j){o.to=kx+w/2;kx+=w}x+=w;toks.push(o)});
- const clean=plane(17.5,4.2,mat(sign(17.5,4.2,[['Movies',.62,400],['Dune Part Two (2024)',1.25]],{px:130,left:false})));clean.rotation.x=Math.PI;clean.position.set(0,0,-.1);clean.visible=false;board.add(clean);
- const shine=band(17.5,4.2);shine.rotation.x=Math.PI;shine.position.z=-.13;board.add(shine)}
-paint(.7,4.0,S(3.1)+10.6,'WOULD YOU\nFOLLOW THIS?',{l:3.4,w:10});
-paint(6.35,9.2,S(6.9)+11.6,'PATHRENAMER\nFIXES THE SIGNS',{l:3.5,w:10.4});
-// ── 2. more signs, one per beat ──
-[['Severance.S02E07.1080p.WEB.H264-GRP.mkv','TV Shows','Severance S02E07','Chikhai Bardo',1,9],['The.Office.US.S02E01.720p.x264.mkv','TV Shows','The Office S02E01','The Dundies',-1,9.75],['[Group] Frieren - 10 (1080p) [A1B2C3D4].mkv','Anime','Frieren S01E10','A Powerful Mage',1,10.5],['heat.1995.remux.2160p.dts-hd.ma.5.1.mkv','Movies','Heat (1995)','',-1,11.25]].forEach(([a,k,b,c,side,t0])=>{const g=put(t0-2.4,t0+.6,S(t0)+1.5,t=>{f.rotation.x=-Math.PI*io((t-t0+.92)/.34)});g.position.x=side*8.1;g.rotation.y=-side*.30;for(const x of [-2.6,2.6])g.add(box(.2,6.2,.2,steel,x,3.1,-.25));const f=flip(raw(a,8.4,3.4),sign(8.4,3.4,c?[[k,.5,400],[b,1.05],[c,.7,400]]:[[k,.5,400],[b,1.1]]),8.4,3.4);f.position.y=5.2;g.add(f)});
-// ── 3. where most stop ──
-{const z=S(13)+15.5;const g=put(11.4,17.2,z,t=>{const k=io((t-14.55)/.55);L.rotation.z=1.32*k;R.rotation.z=-1.32*k;const on=(t*2)%1<.5;lamps.forEach((l,i)=>l.material.opacity=(on==(i%2==0))?1:.12);b.position.y=5.1+(k>0?.0:0);b.rotation.x=-1.45*io((t-14.45)/.5)});
- const b=new T.Group();b.position.y=6.55;const p=plane(11,3.1,mat(sign(11,3.1,[['MOST RENAMERS',1],['STOP HERE',1]],{bg:'#f28c1b',fg:'#161310'})));p.position.y=-1.55;b.add(p);g.add(b);for(const x of [-5.9,5.9])g.add(box(.28,6.9,.28,steel,x,3.45,-.2));g.add(box(12,.2,.2,steel,0,6.75,-.15));
- const arm=cv(1200,80,(q,W,H)=>{for(let i=-1;i<16;i++){q.fillStyle=i%2?'#e8372c':'#f4f4f0';q.beginPath();q.moveTo(i*80,H);q.lineTo(i*80+80,H);q.lineTo(i*80+120,0);q.lineTo(i*80+40,0);q.fill()}});const mk=s=>{const h=new T.Group();h.position.set(s*6.2,1.25,.5);const a=plane(6.1,.42,mat(arm));a.position.x=-s*3.05;h.add(a);g.add(h,box(.6,1.7,.6,dark,s*6.35,.85,.4));return h};const R=mk(1),L=mk(-1);const lamps=[-5.4,-1.8,1.8,5.4].map(x=>{const l=glow('#ff5a2a',2.4);l.position.set(x,6.95,.3);g.add(l);return l})}
-paint(15.0,17.6,S(16.0)+16,'KEEP DRIVING',{l:8,w:10});
-// ── 4. it asks ──
-{const z=S(18.2)+17,g=put(16.2,22.2,z,t=>{const k=ss(19.55,19.85,t);lm.color.set(mixC('#ffffff','#4a544e',k));const p=1+.05*Math.sin(clamp((t-19.55)/.35)*Math.PI);rt.scale.setScalar(p);red.material.opacity=1-ss(19.5,19.6,t);grn.material.opacity=ss(19.55,19.7,t);rl.opacity=mix(.12,1,1-ss(19.5,19.6,t));gl.opacity=mix(.12,1,ss(19.55,19.7,t));ring.material.opacity=ss(19.5,19.7,t)});
- gantry(g,22,8.6);const mk=(x,y0,y1,ar)=>plane(9.6,3.6,mat(cv(1152,432,(q,W,H)=>{plate(q,W,H,GREEN,'#fff');q.fillStyle='#fff';q.textAlign='center';q.textBaseline='middle';const cx=W*(ar<0?.58:.42);q.font='700 158px O';q.fillText('Pinocchio',cx,H*.32);q.font='700 150px O';q.fillText(y0,cx,H*.71);((q,W,H)=>{q.save();q.translate(W*(ar<0?.13:.87),H*.54);q.rotate(ar);q.strokeStyle=q.fillStyle='#fff';q.lineWidth=H*.075;q.beginPath();q.moveTo(0,H*.25);q.lineTo(0,-H*.12);q.stroke();q.beginPath();q.moveTo(-H*.15,-H*.08);q.lineTo(0,-H*.3);q.lineTo(H*.15,-H*.08);q.fill();q.restore()})(q,W,H)})));
- const lf=mk(0,'2019','',-.6),rt=mk(0,'2022','',.0001);lf.position.set(-5.6,6.6,0);rt.position.set(5.6,6.6,0);const lm=lf.material;g.add(lf,rt);
- const ring=plane(10.2,4.2,mat(cv(1020,420,(q,W,H)=>{q.strokeStyle='#ffd44a';q.lineWidth=16;rr(q,10,10,W-20,H-20,50);q.stroke()}),{opacity:0}));ring.position.z=.04;rt.add(ring);
- const tl=new T.Group();tl.position.set(0,6.7,.2);tl.add(box(1.15,2.5,.3,dark));const rl=new T.MeshBasicMaterial({color:'#ff3b30',transparent:true}),gl=new T.MeshBasicMaterial({color:'#39d977',transparent:true});const c1=new T.Mesh(new T.CircleGeometry(.4,40),rl),c2=new T.Mesh(new T.CircleGeometry(.4,40),gl);c1.position.set(0,.58,.17);c2.position.set(0,-.58,.17);const red=glow('#ff3b30',4),grn=glow('#39d977',4);red.position.set(0,.58,.3);grn.position.set(0,-.58,.3);tl.add(c1,c2,red,grn);g.add(tl);
- const by=plane(6,46,new T.MeshBasicMaterial({color:'#1a2025'}));by.rotation.set(-Math.PI/2,0,.42);by.position.set(-13.5,-.02,-14);g.add(by)}
-paint(17.3,21.4,S(18.2)+9.4,'NOT SURE?\nIT ASKS.',{l:3.5,w:7.6});
-function mixC(a,b,k){return new T.Color(a).lerp(new T.Color(b),k)}
-// ── the truck with the message board ──
-const led=(rows)=>cv(1500,520,(g,W,H)=>{g.fillStyle='#0a0c0d';g.fillRect(0,0,W,H);const c=document.createElement('canvas');c.width=150;c.height=52;const q=c.getContext('2d',{willReadFrequently:true});q.fillStyle='#fff';q.textAlign='center';q.textBaseline='middle';rows.forEach((s,i)=>{let z=rows.length>1?25:34;do{q.font=`700 ${z}px O`;z--}while(q.measureText(s).width>146);q.fillText(s,75,52*(i+.5)/rows.length+2)});const d=q.getImageData(0,0,150,52).data;for(let y=0;y<52;y++)for(let x=0;x<150;x++){const a=d[(y*150+x)*4+3]/255;g.fillStyle=a>.42?AMBER:'#241b0a';g.beginPath();g.arc(x*10+5,y*10+5,a>.42?4.5:2.6,0,7);g.fill()}});
-const msgs=[[21.4,['IT LISTENS','TO THE FILM']],[23.5,['SUBTITLES','7.5 SEC EARLY']],[25.5,['MOVES THE','WHOLE FILE']],[26.9,['NOW THEY FIT']],[28.3,['IT SEES WHAT','YOU MISS']],[30.6,['SEASON 2:','4 MISSING']]].map(([t,m])=>[t,led(m)]);
-{const g=put(20.9,34.4,0,t=>{const ahead=mix(80,19,ss(20.9,22.0,t))+ss(33,34.2,t)*90;g.position.z=-(S(t)+ahead);g.position.x=0;let m=msgs[0];for(const q of msgs)if(t>=q[0])m=q;scr.material.map=m[1];const u=t-m[0];scr.material.opacity=u<.24?(Math.floor(u*25)%2?.25:1):1;halo.material.opacity=.22;body.position.y=.03*Math.sin(t*9)});
- const body=new T.Group();g.add(body);body.add(box(9.4,3.7,1.2,dark,0,5.6,-.7),box(4.6,1.6,4,new T.MeshBasicMaterial({color:'#2d373d'}),0,1.45,-2.4),box(4.8,.35,.3,steel,0,.75,-.3));for(const x of [-1.6,1.6])body.add(box(.25,2.2,.25,steel,x,2.8,-.5),box(.75,.9,.5,new T.MeshBasicMaterial({color:'#0b0d0f'}),x,.45,-.6));const scr=plane(9.0,3.12,mat(msgs[0][1]));scr.position.set(0,5.6,-.08);body.add(scr);const halo=glow(AMBER,17);halo.position.set(0,5.6,-.05);body.add(halo);for(const x of [-2.1,2.1]){body.add(box(.5,.24,.06,new T.MeshBasicMaterial({color:'#ff2d20'}),x,1.05,-.1));const q=glow('#ff2d20',2.2,.7);q.position.set(x,1.05,0);body.add(q)}}
-// ── 5. two lanes: what is said, what is written ──
-const wave=[],subs=[];{const base=S(22),end=S(28.4)+70;let z=base+4;const talk=[];while(z<end){const l=8+rnd()*4;talk.push([z,z+l]);z+=l+4+rnd()*4}
- const lines=['Look, Celia…','You have your robotics.','I just want to be awesome.','Why don’t you admit it?','I’m not freaked out.','All right, fine!','I have nightmares.'];const wm=new T.MeshBasicMaterial({color:'#49e08c',transparent:true});
- for(const [a,b] of talk){for(let q=a;q<b;q+=.62){const e=(.25+.75*rnd())*Math.sin(Math.PI*(q-a+.4)/(b-a+.8))**.6,m=plane(4.4*e+.12,.34,wm);m.rotation.x=-Math.PI/2;const g=put(21.6,28.9,q,()=>{});m.position.set(-3.1,.035,0);g.add(m);wave.push(g)}}
- const sm=new T.MeshBasicMaterial({color:'#fff'});talk.forEach(([a,b],i)=>{const l=b-a,tx=cv(560,Math.round(l*100),(g,W,H)=>{g.fillStyle='#f4f7f2';rr(g,6,6,W-12,H-12,40);g.fill();g.fillStyle='#11181c';g.save();g.translate(W/2,H/2);const s=lines[i%lines.length].split(' '),rows=[];let c='';for(const w of s){if((c+' '+w).length>11&&c){rows.push(c);c=w}else c=(c+' '+w).trim()}rows.push(c);g.textAlign='center';g.textBaseline='middle';const k=Math.min(1.75,H*.84/(rows.length*110));g.scale(1,k);rows.forEach((q,j)=>{fit(g,q,'700 #px O',104,W*.86);g.fillText(q,0,(j-(rows.length-1)/2)*106+6)});g.restore()}),m=mat(tx),p=plane(4.9,l,m);p.rotation.x=-Math.PI/2;p.position.set(3.1,.036,0);const g=put(21.6,28.9,(a+b)/2,t=>{const k=outBack((t-25.6)/.75);g.position.z=-((a+b)/2)-13*(1-k)*-1;m.color.copy(mixC('#ffffff','#8ff0b9',ss(26.1,26.5,t)));m.opacity=ss(21.6,22,t)*(1-ss(28.4,28.9,t))});g.add(p);subs.push(g)});
- wm.userData={};things.push({g:new T.Group(),from:0,to:99,act:t=>{wm.opacity=ss(21.6,22,t)*(1-ss(28.4,28.9,t))}})}
-// ── 6. mile markers: a season with holes ──
-{const miss={5:'Halloween',9:'E-Mail Surveillance',10:'Christmas Party',11:'Booze Cruise'},t0=28.7,step=.33;for(let e=1;e<=15;e++){const at=S(t0+e*step)+13,side=e%2?1:-1,m=miss[e],g=put(28.2,36,at,t=>{if(m){}});g.position.x=side*(m?10.4:7.6);g.rotation.y=-side*.32;
- if(!m){g.add(box(.16,3.2,.16,steel,0,1.6,-.1));const p=plane(2.3,2.0,mat(sign(2.3,2.0,[['S02',.6,400],['E'+String(e).padStart(2,'0'),1.2]],{px:150})));p.position.y=3.6;g.add(p)}
- var p,gl;if(m){p=plane(6.6,3.0,mat(cv(990,450,(q,W,H)=>{q.fillStyle='rgba(20,14,2,.82)';rr(q,8,8,W-16,H-16,36);q.fill();q.strokeStyle=AMBER;q.lineWidth=12;q.setLineDash([38,26]);rr(q,12,12,W-24,H-24,34);q.stroke();q.fillStyle=AMBER;q.textBaseline='middle';q.textAlign='center';q.font='700 92px O';q.fillText('MISSING  S02E'+String(e).padStart(2,'0'),W/2,150);fit(q,m,'700 #px O',112,W*.86);q.fillStyle='#fff';q.fillText(m,W/2,302)})));p.position.y=5.4;gl=glow(AMBER,9,.3);gl.position.set(0,5.4,-.3);g.add(p,gl)}
- const P=p,GL=gl;if(m)things[things.length-1].act=t=>{const d=at-S(t),a=1-clamp((d-34)/12);P.material.opacity=a;P.scale.setScalar(Math.max(.01,outBack(a)));GL.material.opacity=.35*a*(.75+.25*Math.sin(t*12))}}}
-// ── 7. all four servers ──
-{const z=S(35.6)+24,g=put(33.6,43,z,t=>{ps.forEach((p,i)=>{const k=outBack((t-34.7-i*.25)/.35);p.scale.set(1,Math.max(.01,k),1);p.position.y=8.35-1.75*k})});g.position.x=0;gantry(g,27,8.6);const ps=['Plex','Jellyfin','Emby','Kodi'].map((n,i)=>{const p=plane(5.9,3.5,mat(sign(5.9,3.5,[[n,1.5],[' ',.75]],{px:150,draw:(q,W,H)=>{q.fillStyle='#fff';q.beginPath();q.moveTo(W/2-H*.07,H*.60);q.lineTo(W/2+H*.07,H*.60);q.lineTo(W/2+H*.07,H*.74);q.lineTo(W/2+H*.17,H*.74);q.lineTo(W/2,H*.9);q.lineTo(W/2-H*.17,H*.74);q.lineTo(W/2-H*.07,H*.74);q.fill()}})));p.position.set(-9.45+i*6.3,6.6,0);g.add(p);return p})}
-paint(34.6,39.4,S(36.2)+13,'ONE NAME.\nALL FOUR READ IT.',{l:4.2,w:11});
-// ── 8. a way back ──
-{const z=S(38.6)+10.5,g=put(37.5,40.2,z,t=>{p.position.x=mix(14,3.9,outBack((t-37.55)/.4))});const p=new T.Group();g.add(p);p.add(box(.2,4,.2,steel,0,2,-.1));const q=plane(4.6,4.6,mat(cv(700,700,(g,W,H)=>{plate(g,W,H,'#f4f7f2','#11181c',.09);g.strokeStyle='#11181c';g.lineWidth=58;g.beginPath();g.moveTo(455,430);g.lineTo(455,250);g.arc(350,250,105,0,Math.PI,true);g.lineTo(245,330);g.stroke();g.fillStyle='#11181c';g.beginPath();g.moveTo(160,315);g.lineTo(330,315);g.lineTo(245,430);g.fill();g.textAlign='center';g.font='700 150px O';g.fillText('UNDO',350,615)})));q.position.set(0,3.15,.16);p.add(q)}
-// ── 9. the free lanes and the one with a toll ──
-{const z=S(43.6)+24,g=put(40.9,47.6,z,t=>{const k=outBack((t-43.0)/.45),q=outBack((t-44.0)/.45);fr.scale.y=Math.max(.01,k);to.scale.y=Math.max(.01,q);sh.material.uniforms.k.value=mix(-.1,1.1,ss(43.4,44.4,t));arrows.forEach((a,i)=>{a.material.opacity=.25+.75*clamp(Math.sin(t*6-i*.9))**2})});
- gantry(g,28.5,9.2);const rows=(w,h,bg,L)=>cv(w*120,h*120,(q,W,H)=>{plate(q,W,H,bg,'#fff',.09);q.fillStyle='#fff';q.textAlign='center';q.textBaseline='middle';for(const [x,y,s,wt] of L){fit(q,x,(wt||400)+' #px O',H*s,W*.9);q.fillText(x,W/2,H*y)}});
- const fr=plane(16.6,5.2,mat(rows(16.6,5.2,GREEN,[['FREE',.30,.34,700],['Renaming  •  Watch folder  •  Undo  •  Docker',.60,.135],['Subtitle test  •  Library check  •  Server scans',.80,.135]])));fr.position.set(-5.2,6.5,0);g.add(fr);const sh=band(16.6,5.2);sh.position.z=.05;fr.add(sh);
- const to=plane(9.6,5.2,mat(rows(9.6,5.2,'#234f9e',[['TOLL',.30,.34,700],['Automatic subtitle downloads',.60,.135],['Pro: $5 a year',.80,.155,700]])));to.position.set(8.5,6.5,0);g.add(to);
- const arrows=[0,1,2].map(i=>{const p=plane(2.2,3.4,mat(cv(220,340,(q,W,H)=>{q.strokeStyle='#49e08c';q.lineWidth=46;q.lineJoin='miter';q.beginPath();q.moveTo(20,250);q.lineTo(110,130);q.lineTo(200,250);q.stroke()}),{depthWrite:false}));p.rotation.x=-Math.PI/2;p.position.set(-3.1,.04,-1-i*4.2);g.add(p);return p});
- const arm=plane(5.4,.4,mat(cv(1000,74,(q,W,H)=>{for(let i=-1;i<14;i++){q.fillStyle=i%2?'#e8372c':'#f4f4f0';q.fillRect(i*80,0,80,H)}})));arm.position.set(3.3,1.25,.4);g.add(arm,box(.6,1.7,.6,dark,6.4,.85,.3))}
-paint(41.6,46.9,S(45)+11.4,'ONLY A PAID API\nHAS A TOLL',{l:3.6,w:10.4});
-// ── 10. sunrise ──
-{const z=S(50)+16.5,g=put(47.0,53.1,z,t=>{b.position.y=6.1+.0;ur.scale.set(1,Math.max(.01,ss(49.9,50.25,t)),1);sh.material.uniforms.k.value=mix(-.1,1.1,ss(49.2,50.5,t))});gantry(g,20,8.9);const b=new T.Group();g.add(b);const im=new Image();im.src='icon-192.png';
- const p=plane(16.4,5.0,mat(sign(16.4,5.0,[['PathRenamer',1.5],['Renaming is free. For good.',.72,400]],{px:130})));b.add(p);const sh=band(16.4,5);sh.position.z=.05;b.add(sh);
- const ur=plane(13.4,1.35,mat(sign(13.4,1.35,[['royalkiller2222.github.io/PathRenamer',1]],{bg:'#f4f7f2',fg:'#11181c',px:140})));ur.position.set(0,-3.35,.02);b.add(ur)}
-paint(48.7,53.2,S(50)+10.2,'WINDOWS • DOCKER • NAS',{l:4.6,w:10.6});
+// ── places (in pixels of the close view) ─────────────────────────────
+const SIGN = { x: 150, y: 74, w: 1620, h: 424 }, STAGE = { x: 190, y: 566, w: 1540, h: 384 }, GROUND = 984;
+const X0 = -520, Y0 = -560, WW = 2960, WH = GROUND - Y0;           // the painted world
 
-const vig=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,uniforms:{b:{value:0},w:{value:0},s:{value:0}},vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'varying vec2 v;uniform float b,w,s;void main(){float a=smoothstep(.45,.95,distance(v,vec2(.5)))*.55;float l=s*step(.5,fract(v.y*270.))*.18;gl_FragColor=vec4(vec3(w),max(max(a*(1.-w),b),l));}'}));vig.renderOrder=99;vig.frustumCulled=false;sc.add(vig);
+// ── the building, once without and once with its lights ──────────────
+function building(lit) {
+  return canvas(WW, WH, (g) => {
+    g.translate(-X0, -Y0); seed = 5;
+    const sky = g.createLinearGradient(0, Y0, 0, 900); sky.addColorStop(0, "#050914"); sky.addColorStop(1, "#14263a"); g.fillStyle = sky; g.fillRect(X0, Y0, WW, WH);
+    for (let i = 0; i < 240; i++) { g.fillStyle = `rgba(220,232,255,${.15 + rnd() * .6})`; const r = rnd() * 1.7 + .5; g.fillRect(X0 + rnd() * WW, Y0 + rnd() * 700, r, r); }
+    for (const [x, w, top] of [[-520, 300, 120], [-250, 260, -40], [1910, 230, -10], [2120, 330, 170]]) {
+      g.fillStyle = "#0a1220"; g.fillRect(x, top, w, GROUND - top); g.fillStyle = "#070d18"; g.fillRect(x, top - 10, w, 12);
+      for (let a = x + 26; a < x + w - 40; a += 52) for (let b = top + 40; b < GROUND - 190; b += 74) { const on = rnd() > .8; g.fillStyle = on ? "rgba(255,205,120,.55)" : "rgba(120,160,200,.07)"; g.fillRect(a, b, 24, 38); }
+    }
+    // the front: three steps, like the picture palaces of the thirties
+    const wall = (x, y, w) => {
+      const q = g.createLinearGradient(0, y, 0, GROUND); lit ? (q.addColorStop(0, "#0f3b45"), q.addColorStop(.5, "#125361"), q.addColorStop(1, "#0b3039")) : (q.addColorStop(0, "#071a20"), q.addColorStop(1, "#06151a"));
+      g.fillStyle = q; g.fillRect(x, y, w, GROUND - y);
+      for (let a = x; a < x + w; a += 34) { g.fillStyle = "rgba(0,0,0,.20)"; g.fillRect(a, y, 5, GROUND - y); g.fillStyle = `rgba(160,235,240,${lit ? .07 : .025})`; g.fillRect(a + 5, y, 3, GROUND - y); }
+      g.fillStyle = lit ? "#c99a45" : "#33291a"; g.fillRect(x - 8, y - 14, w + 16, 16); g.fillStyle = lit ? "#7d5a22" : "#1d170f"; g.fillRect(x - 8, y + 2, w + 16, 5);
+    };
+    wall(-30, 60, 1980); wall(140, -60, 1640); 
+    g.fillStyle = lit ? "#0a2229" : "#050f13"; g.fillRect(100, 540, 1720, GROUND - 540);
+    // canopy
+    const c = g.createLinearGradient(0, 40, 0, 545); lit ? (c.addColorStop(0, "#d3342b"), c.addColorStop(.5, "#a51d19"), c.addColorStop(1, "#6e100f")) : (c.addColorStop(0, "#2a0f10"), c.addColorStop(1, "#160809"));
+    g.fillStyle = c; box(g, SIGN.x - 62, SIGN.y - 58, SIGN.w + 124, SIGN.h + 116, 34); g.fill();
+    g.strokeStyle = lit ? "#f0c469" : "#3d301b"; g.lineWidth = 5; box(g, SIGN.x - 57, SIGN.y - 53, SIGN.w + 114, SIGN.h + 106, 30); g.stroke(); box(g, SIGN.x - 9, SIGN.y - 9, SIGN.w + 18, SIGN.h + 18, 8); g.stroke();
+    // the stage's frame, and lamps shining down beside it
+    g.fillStyle = lit ? "#c99a45" : "#2c2316"; box(g, STAGE.x - 16, STAGE.y - 6, STAGE.w + 32, STAGE.h + 30, 6); g.fill(); g.fillStyle = "#0a0608"; g.fillRect(STAGE.x, STAGE.y, STAGE.w, STAGE.h);
+    if (lit) for (const x of [135, 1785]) { const q = g.createRadialGradient(x, 560, 0, x, 560, 380); q.addColorStop(0, "rgba(255,214,140,.75)"); q.addColorStop(1, "rgba(255,190,100,0)"); g.fillStyle = q; g.beginPath(); g.moveTo(x - 12, 552); g.lineTo(x + 12, 552); g.lineTo(x + 120, GROUND); g.lineTo(x - 120, GROUND); g.fill(); }
+    g.fillStyle = lit ? "#5c4a35" : "#14100c"; g.fillRect(X0, GROUND - 12, WW, 12);
+  });
+}
+const dark = building(false), lit = building(true);
+const face = canvas(SIGN.w, SIGN.h, (g, w, h) => {
+  g.fillStyle = PAPER; g.fillRect(0, 0, w, h);
+  for (const y of [.17, .5, .83]) { const q = g.createLinearGradient(0, h * (y - .17), 0, h * (y + .17)); q.addColorStop(0, "rgba(255,255,255,0)"); q.addColorStop(.5, "rgba(255,255,255,.75)"); q.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = q; g.fillRect(0, 0, w, h); }
+  const q = g.createRadialGradient(w / 2, h / 2, h * .6, w / 2, h / 2, w * .58); q.addColorStop(0, "rgba(214,140,50,0)"); q.addColorStop(1, "rgba(214,140,50,.42)"); g.fillStyle = q; g.fillRect(0, 0, w, h);
+});
+const glow = (c, r) => canvas(r * 2, r * 2, g => { const q = g.createRadialGradient(r, r, 0, r, r, r); q.addColorStop(0, c); q.addColorStop(.3, c.replace(/[\d.]+\)$/, ".28)")); q.addColorStop(1, c.replace(/[\d.]+\)$/, "0)")); g.fillStyle = q; g.fillRect(0, 0, r * 2, r * 2); });
+const warm = glow("rgba(255,205,110,1)", 40);
+const bulbs = []; { const a = SIGN.x - 34, b = SIGN.y - 32, w = SIGN.w + 68, h = SIGN.h + 64, n1 = 40, n2 = 11;
+  for (let i = 0; i < n1; i++) bulbs.push([a + w * i / n1, b]); for (let i = 0; i < n2; i++) bulbs.push([a + w, b + h * i / n2]); for (let i = 0; i < n1; i++) bulbs.push([a + w - w * i / n1, b + h]); for (let i = 0; i < n2; i++) bulbs.push([a, b + h - h * i / n2]); }
 
-export function seek(t){const d=S(t),day=ss(31,50,t)*.6+ss(46.6,50,t)*.4,sp=(S(t+.02)-S(t-.02))/.04;
- const shake=.012*Math.min(1,Math.abs(sp)/40);cam.position.set(ss(18.6,20.8,t)*.0+.25*Math.sin(t*.7)+shake*Math.sin(t*47),3.1+2.6*ss(21.3,22.4,t)*(1-ss(28.4,29.4,t))+.05*Math.sin(t*1.9)+shake*Math.sin(t*61),-d);
- cam.fov=52+13*clamp(Math.abs(sp)/60)+(t>21.8&&t<33.4?3:0);const pitch=.075-.13*ss(21.2,22.3,t)*(1-ss(28.4,29.4,t))+.02*ss(28.6,29.4,t)*(1-ss(33.2,34.2,t));cam.rotation.set(pitch+.03*clamp((sp-(S(t-.2)-S(t-.24))/.04)/60,-1,1),.012*Math.sin(t*.5),.012*Math.sin(t*.9)-.03*ss(20.4,21.2,t)*(1-ss(21.4,22.2,t)));cam.updateProjectionMatrix();
- sky.material.uniforms.d.value=day;sky.material.uniforms.h.value=.5-cam.rotation.x/(cam.fov*Math.PI/180)*1.0;stars.position.set(cam.position.x,0,-d);starM.opacity=1-ss(.15,.7,day);
- for(const h of hills){h.position.set(cam.position.x*.98,-1,-d-h.userData.dist);h.material.color.copy(h.userData.a).lerp(h.userData.b,day)}
- ground.position.z=road.position.z=-d-200;roadShade.uniforms.o.value=d%800;roadShade.uniforms.d.value=day;groundM.color.set('#070c0f').lerp(new T.Color('#2b2a2c'),day);edges.forEach(e=>e.position.z=-d-200);
- const lanes=t>21.4&&t<33.4;dash.forEach((e,i)=>{const s=9,k=Math.floor(d/s)+i;e.position.z=-k*s-2;e.visible=!painted.some(p=>t>=p[0]&&t<=p[1]&&e.position.z>p[2]-1.7&&e.position.z<p[3]+1.7)});
- cat.forEach((g,i)=>{const s=8,k=Math.floor(d/s)+Math.floor(i/2);g.position.set((i%2?1:-1)*6.75,0,-k*s-3)});
- for(const o of things){o.g.visible=t>=o.from&&t<=o.to;if(o.g.visible&&o.act)o.act(t)}
- const u=vig.material.uniforms;u.b.value=Math.max(1-ss(0,.7,t),ss(52.45,53,t));u.w.value=0;u.s.value=t>39.0&&t<40.75?1:0;r.render(sc,cam)}
-await Promise.all(['700 40px O','400 40px O','700 40px M'].map(f=>document.fonts.load(f)));
-window.seek=seek;window.ready=true;
+// ── letters on the sign ──────────────────────────────────────────────
+const meter = document.createElement("canvas").getContext("2d");
+function row(s, size, y, color = INK, gap = .035) {                // → letters, centred
+  meter.font = `${size}px Bebas`; const w = [...s].map(c => c === " " ? size * .24 : meter.measureText(c).width + size * gap), all = w.reduce((a, b) => a + b, 0);
+  let x = SIGN.x + SIGN.w / 2 - all / 2; return [...s].map((c, i) => { const o = { c, size, x: x + w[i] / 2, y, color, w: w[i] }; x += w[i]; return o; }).filter(o => o.c !== " ");
+}
+const mid = SIGN.y + SIGN.h / 2, two = (a, b, sa = 210, sb = 210, ca = INK, cb = INK) => [...row(a, sa, mid - 104, ca), ...row(b, sb, mid + 104, cb)];
+function letter(o, x = o.x, y = o.y, size = o.size, rot = 0, sy = 1, lift = 0) {
+  g.save(); g.translate(x, y); g.rotate(rot); g.scale(1, sy); g.font = `${size}px Bebas`; g.textAlign = "center"; g.textBaseline = "alphabetic"; const b = size * .35;
+  g.fillStyle = "rgba(120,60,10,.26)"; g.fillText(o.c, 5 + lift * 14, b + 6 + lift * 18); g.fillStyle = o.color; g.fillText(o.c, 0, b); g.restore();
+}
+// a messy name: the junk falls down, the rest moves together
+function mess(rows, size, junkAt, moveAt, clean, late) {
+  const all = rows.flatMap(([s, y, keep]) => { const L = row(s, size, y); return L.map((o, i) => ({ ...o, keep: keep && keep[[...s].slice(0, 99).map((c, j) => c === " " ? -1 : j).filter(j => j >= 0)[i]] === "1" })); });
+  const junk = all.filter(o => !o.keep), kept = all.filter(o => o.keep), goal = clean.filter(o => !late || !late(o)), extra = clean.filter(o => late && late(o));
+  if (kept.length !== goal.length) throw Error(`${kept.map(o => o.c).join("")} / ${goal.map(o => o.c).join("")}`);
+  junk.forEach((o, i) => { o.at = junkAt + .95 * (o.x - 300) / 1400 + .16 * rnd(); o.vx = (rnd() - .5) * 190; o.vr = (rnd() - .5) * 9; o.rest = GROUND + 8 + rnd() * 44; o.lie = (rnd() < .5 ? 1 : -1) * (1.2 + rnd() * .7); });
+  return { junk, draw(t) {
+    kept.forEach((o, i) => { const q = goal[i], k = io((t - moveAt - (q.color === RED ? 0 : .22 + i * .01)) / .6); letter({ ...q, color: q.color === RED && k < .5 ? INK : q.color }, mix(o.x, q.x, k), mix(o.y, q.y, k), mix(o.size, q.size, k), 0, 1, Math.sin(k * Math.PI)); });
+    extra.forEach((o, i) => { const k = (t - moveAt - .84 - i * .03) / .2; if (k > 0) letter(o, o.x, o.y, o.size, 0, clamp(back(k), 0, 1.2)); });
+    junk.forEach(o => { if (t < o.at) letter(o, o.x + (t > o.at - .25 ? 3 * Math.sin(t * 90 + o.x) : 0)); });
+  }, fall(t, fade = 1) { junk.forEach(o => { const u = t - o.at; if (u < 0) return; const G = 2300, d = o.rest - o.y, T1 = Math.sqrt(2 * d / G), T2 = .3; let y, x = o.x, r;
+    if (u < T1) { y = o.y + G * u * u / 2; r = o.vr * u; x += o.vx * u; } else { const v = clamp((u - T1) / T2); y = o.rest - 4 * 52 * v * (1 - v); x += o.vx * (T1 + T2 * v * .7); r = mix(o.vr * T1, Math.round(o.vr * T1 / Math.PI) * Math.PI + o.lie, v); }
+    g.globalAlpha = fade; letter({ ...o, color: u < T1 ? INK : "#0d0908" }, x, y, o.size * mix(1, .74, clamp(u / T1)), r, mix(1, .5, clamp((u - T1) / T2))); g.globalAlpha = 1; }); } };
+}
+const K = (s, words) => { let r = [...s].map(() => "0"), from = 0; for (const w of words) { const i = s.indexOf(w, from); for (let j = 0; j < w.length; j++) r[i + j] = "1"; from = i + w.length; } return r.join(""); };
+const y3 = [mid - 132, mid, mid + 132], a1 = "DUNE.PART.TWO.2024.2160P", b1 = "THE.OFFICE.US.S02E01.720P";
+const dune = mess([[a1, y3[0], K(a1, ["DUNE", "PART", "TWO", "2024"])], ["WEB-DL.DDP5.1.ATMOS", y3[1]], ["H265-FLUX.MKV", y3[2]]], 150, 6, 7.25, two("DUNE PART TWO", "(2024)", 214, 214, INK, RED), o => "()".includes(o.c));
+const office = mess([[b1, y3[0], K(b1, ["THE", "OFFICE", "S02E01"])], ["WEB-DL.AAC2.0", y3[1]], ["X264-GRP.MKV", y3[2]]], 150, 14.6, 15.8, two("THE OFFICE S02E01", "THE DUNDIES", 200, 200, INK, RED), o => o.color === RED);
+const plain = L => ({ letters: L });
+const signs = [[0, dune], [12, office], [19, plain(two("MOST RENAMERS", "STOP HERE."))], [24, plain(two("NOT SURE?", "IT ASKS YOU.", 210, 210, INK, RED))],
+  [31, plain(two("SUBTITLES", "TOO EARLY?"))], [36, plain(two("IT LISTENS", "AND FIXES THEM.", 210, 210, INK, RED))], [41, plain(two("IT FINDS", "MISSING EPISODES.", 210, 210, INK, RED))],
+  [47, plain(two("ONE NAME.", "ALL FOUR READ IT.", 210, 210, INK, RED))], [53, plain(two("THE WHOLE APP", "CAN BE FREE.", 210, 210, INK, RED))], [64, plain(two("PATHRENAMER", "FREE DOWNLOAD", 226, 190, RED, INK))]];
+const first = s => s.letters || null;
+function drawSign(t) {
+  let i = signs.length - 1; while (i && t < signs[i][0]) i--; const [at, s] = signs[i], u = t - at;
+  const flip = (L, u, inn) => L.forEach(o => { const k = clamp((u - (o.x - SIGN.x) / SIGN.w * .32) / .17); const v = inn ? k : 1 - k; if (v > .01) letter(o, o.x, o.y, o.size, 0, v); });
+  if (i && u < .55) { const p = signs[i - 1][1]; flip(p.letters || p.final, u, false); }
+  if (s.letters) i ? flip(s.letters, u - .17, true) : flip(s.letters, 9, true);
+  else if (i && u < .7) flip(s.start, u - .17, true); else s.draw(t);
+}
+dune.final = two("DUNE PART TWO", "(2024)", 214, 214, INK, RED); office.final = two("THE OFFICE S02E01", "THE DUNDIES", 200, 200, INK, RED);
+office.start = [...row(b1, 150, y3[0]), ...row("WEB-DL.AAC2.0", 150, y3[1]), ...row("X264-GRP.MKV", 150, y3[2])];
+
+// ── the stage ────────────────────────────────────────────────────────
+const fold = canvas(STAGE.w / 2 + 60, STAGE.h, (g, w, h) => { for (let x = 0; x < w; x++) { const v = .5 + .5 * Math.sin(x / 11.5 + Math.sin(x / 47)); g.fillStyle = `rgb(${66 + 128 * v ** 1.4},${8 + 16 * v},${14 + 18 * v})`; g.fillRect(x, 0, 1, h); }
+  const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, "rgba(0,0,0,.42)"); q.addColorStop(.25, "rgba(0,0,0,0)"); q.addColorStop(.8, "rgba(0,0,0,.05)"); q.addColorStop(1, "rgba(0,0,0,.5)"); g.fillStyle = q; g.fillRect(0, 0, w, h); g.fillStyle = "#d9a544"; g.fillRect(0, h - 26, w, 9); for (let x = 0; x < w; x += 7) g.fillRect(x, h - 17, 3, 13); });
+const CX = 960, sx = STAGE.x, sy = STAGE.y, sw = STAGE.w, sh = STAGE.h;
+function gold(rows, a, size = 104) { if (a <= 0) return; g.globalAlpha = a; rows.forEach((s, i) => { const y = sy + sh / 2 + size * .33 + (i - (rows.length - 1) / 2) * size * 1.16 - 6; text(g, s, CX + 5, y + 7, `${size}px Shrik`, "rgba(30,0,4,.75)"); const q = g.createLinearGradient(0, y - size * .75, 0, y + 10); q.addColorStop(0, "#fff0b8"); q.addColorStop(1, "#eeb142"); text(g, s, CX, y, `${size}px Shrik`, q); }); g.globalAlpha = 1; }
+const backdrop = (a = "#142b3b", b = "#0a141d") => { const q = g.createRadialGradient(CX, sy + 90, 60, CX, sy + 160, 900); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(sx, sy, sw, sh); };
+const F = n => `${n}px Barlow`;
+function pinocchio(x, y, w, h, kind) { g.save(); box(g, x, y, w, h, 6); g.clip(); g.fillStyle = kind ? "#22413c" : "#d98a3d"; g.fillRect(x, y, w, h); g.fillStyle = kind ? "#e9b862" : "#f4e0b4"; g.beginPath(); g.arc(x + w * .36, y + h * .43, w * .23, 0, 7); g.fill();
+  g.fillStyle = kind ? "#c78a3d" : "#7c3a20"; if (kind) { g.save(); g.translate(x + w * .5, y + h * .46); g.rotate(-.1); g.fillRect(0, -7, w * .42, 14); g.beginPath(); g.arc(w * .42, -10, 11, 0, 7); g.arc(w * .36, -19, 9, 0, 7); g.fillStyle = "#7fae5a"; g.fill(); g.restore(); } else { g.beginPath(); g.moveTo(x + w * .52, y + h * .39); g.lineTo(x + w * .95, y + h * .44); g.lineTo(x + w * .52, y + h * .49); g.fill(); g.beginPath(); g.moveTo(x + w * .1, y + h * .28); g.lineTo(x + w * .42, y + h * .04); g.lineTo(x + w * .62, y + h * .3); g.fill(); }
+  g.fillStyle = "#241510"; g.beginPath(); g.arc(x + w * .43, y + h * .39, w * .035, 0, 7); g.fill(); g.fillStyle = kind ? "#8d3a2b" : "#a83a24"; g.beginPath(); g.moveTo(x + w * .02, y + h); g.lineTo(x + w * .2, y + h * .66); g.lineTo(x + w * .54, y + h * .66); g.lineTo(x + w * .72, y + h); g.fill(); g.restore(); }
+function asks(t) { backdrop(); const k = ss(27.6, 27.9, t);
+  [[sx + 54, "2019", 0], [sx + 794, "2022", 1]].forEach(([x, year, i]) => { const y = sy + 40, w = 692, h = 300; g.globalAlpha = i ? 1 : mix(1, .3, k); g.fillStyle = i && k ? "#fff" : PAPER; box(g, x, y, w, h, 10); g.fill(); pinocchio(x + 16, y + 16, 196, h - 32, i); text(g, "PINOCCHIO", x + 238, y + 104, "104px Bebas", INK, "left"); text(g, year, x + 238, y + 216, "124px Bebas", RED, "left"); g.globalAlpha = 1;
+    if (i && k > 0) { g.strokeStyle = AMBER; g.lineWidth = 12 * k; box(g, x - 6, y - 6, w + 12, h + 12, 14); g.stroke(); } if (i) { const s = ss(28.0, 28.2, t); g.globalAlpha = s; g.fillStyle = "#0b7a43"; box(g, x + 236, y + 232, 420, 52, 26); g.fill(); text(g, "Picked and remembered", x + 446, y + 270, F(36), "#fff"); g.globalAlpha = 1; } }); }
+const talk = [[0, 150], [210, 120], [400, 190], [650, 100], [820, 170], [1040, 90]], wave = [...Array(160)].map(() => .3 + .7 * rnd());
+function listens(t) { backdrop("#15303c", "#091219"); const x = sx + 318, k = io((t - 36.4) / .9), off = mix(-92, 0, k), y1 = sy + 34, y2 = sy + 152;
+  text(g, "Voices", sx + 44, y1 + 66, F(58), MINT, "left"); text(g, "Subtitles", sx + 44, y2 + 66, F(58), AMBER, "left"); g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x - 10, y1, 1210, 96); g.fillRect(x - 10, y2, 1210, 96);
+  g.save(); g.beginPath(); g.rect(x - 10, y1, 1210, 330); g.clip(); talk.forEach(([a, w]) => { for (let q = 0; q < w; q += 12) { const e = 80 * wave[(a + q) / 2 % 160 | 0] * Math.sin(Math.PI * (q + 10) / (w + 14)) ** .5; g.fillStyle = MINT; box(g, x + 40 + a + q, y1 + 48 - e / 2, 7, e, 3); g.fill(); }
+    g.fillStyle = AMBER; box(g, x + 40 + a + off, y2 + 14, w, 68, 8); g.fill(); g.fillStyle = "rgba(60,30,0,.75)"; g.fillRect(x + 56 + a + off, y2 + 32, w - 32, 9); g.fillRect(x + 56 + a + off, y2 + 54, (w - 32) * .66, 9); }); g.restore();
+  const a = 1 - ss(36.2, 36.4, t), b = ss(37.2, 37.4, t); g.globalAlpha = a; text(g, "The subtitles come 7.5 seconds too early.", CX, sy + 336, F(62), "#fff"); g.globalAlpha = b; text(g, "Now they fit.", CX, sy + 336, F(66), MINT); g.globalAlpha = 1; }
+const gone = [5, 9, 10, 11];
+function season(t) { backdrop(); const k = ss(43, 43.3, t); text(g, "The Office, season 2", sx + 44, sy + 74, F(58), "#fff", "left"); g.globalAlpha = k; text(g, "4 missing", sx + sw - 44, sy + 74, F(62), AMBER, "right"); g.globalAlpha = 1;
+  for (let i = 0; i < 22; i++) { const x = sx + 44 + (i % 11) * 133, y = sy + 108 + (i / 11 | 0) * 132, m = gone.includes(i + 1), q = m ? k : 0; g.globalAlpha = mix(1, .0, q); g.fillStyle = PAPER; box(g, x, y, 121, 118, 8); g.fill(); text(g, i + 1, x + 60, y + 86, "82px Bebas", INK); g.globalAlpha = q; if (q) { g.strokeStyle = AMBER; g.lineWidth = 6; g.setLineDash([15, 10]); box(g, x + 3, y + 3, 115, 112, 8); g.stroke(); g.setLineDash([]); text(g, i + 1, x + 60, y + 86, "82px Bebas", AMBER); } g.globalAlpha = 1; } }
+function four(t) { backdrop("#10222c", "#070e13"); ["Plex", "Jellyfin", "Emby", "Kodi"].forEach((n, i) => { const x = sx + 40 + i * 369, y = sy + 46, on = ss(0, .12, t - 48 - i * .4), c = ["#e5a00d", "#8f63c9", "#4caf50", "#1f9fd6"][i]; g.fillStyle = "#1a2a33"; box(g, x, y, 353, 290, 12); g.fill(); g.globalAlpha = on; g.fillStyle = PAPER; box(g, x, y, 353, 290, 12); g.fill(); g.fillStyle = c; box(g, x, y + 224, 353, 66, [0, 0, 12, 12]); g.fill(); text(g, "✓", x + 176, y + 274, F(52), "#fff"); g.globalAlpha = 1; text(g, n, x + 176, y + 148, F(84), on > .5 ? INK : "#3d525d"); }); }
+function ticket(x, y, w, h, c, stub) { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, 12); for (const [a, b] of [[x + stub, y], [x + stub, y + h]]) { g.moveTo(a + 16, b); g.arc(a, b, 16, 0, 7, true); } g.fill("evenodd"); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 4; g.setLineDash([4, 11]); line(g, [x + stub, y + 26], [x + stub, y + h - 26]); g.setLineDash([]); }
+function tickets(t) { backdrop("#1a2f3c", "#0a131a"); const x = sx + 30, y = sy + 28, h = 328; ticket(x, y, 900, h, "#f3d58a", 222); text(g, "FREE", x + 111, y + 208, "138px Bebas", RED);
+  ["Renaming, undo, Docker", "Watch folder", "Subtitle test, missing episodes", "Automatic subtitles, with your", "own OpenSubtitles account"].forEach((s, i) => text(g, s, x + 252, y + 66 + i * 57 + (i > 2 ? 6 : 0), F(46), i > 2 ? RED : INK, "left"));
+  const k = back((t - 58.2) / .5), x2 = sx + 954; if (t > 58.2) { g.save(); g.translate(0, (1 - k) * 380); ticket(x2, y, 556, h, "#9fd8cf", 158); text(g, "PRO", x2 + 79, y + 166, "100px Bebas", "#0f3b45"); text(g, "$5 a year", x2 + 79, y + 216, F(32), "#0f3b45");
+    ["No account?", "Pro does it for you."].forEach((s, i) => text(g, s, x2 + 182, y + 82 + i * 57, F(i ? 39 : 52), INK, "left")); ["It only costs you", "because it costs us."].forEach((s, i) => text(g, s, x2 + 182, y + 222 + i * 48, F(37), "#0f3b45", "left")); g.restore(); } }
+const scenes = [[24, 31, asks], [31, 41, listens], [41, 47, season], [47, 53, four], [53, 64, tickets]];
+function drawStage(t) {
+  g.save(); g.beginPath(); g.rect(sx, sy, sw, sh); g.clip(); const s = scenes.find(([a, b]) => t >= a && t < b);
+  let c = 1; if (s) { c = Math.max(1 - io((t - s[0] - .1) / .6), io((t - s[1] + .5) / .5)); if (c < 1) s[2](t); }
+  if (c > 0) { const w = sw / 2 * mix(0, 1, c); for (const side of [0, 1]) { g.save(); if (side) { g.translate(sx + sw, 0); g.scale(-1, 1); } else g.translate(sx, 0); g.drawImage(fold, 0, sy, w + 2, sh); g.restore(); } }
+  if (c === 1 || !s) { gold(["What’s playing", "tonight?"], ss(2.6, 2.9, t) * (1 - ss(5.7, 5.95, t)), 122); gold(["PathRenamer", "fixes the name."], ss(9, 9.3, t) * (1 - ss(11.8, 12, t)), 122); gold(["TV shows", "and anime, too."], ss(16.9, 17.2, t) * (1 - ss(18.8, 19, t)), 122); gold(["PathRenamer", "keeps going."], ss(22.2, 22.4, t) * (1 - ss(23.8, 24, t)), 122); if (t > 64) { gold(["Windows, Docker, NAS", ""], ss(65.4, 65.7, t), 118); g.globalAlpha = ss(65.4, 65.7, t); text(g, "royalkiller2222.github.io/PathRenamer", CX, sy + 296, F(70), "#fff"); g.globalAlpha = 1; } }
+  const q = g.createLinearGradient(0, sy, 0, sy + 46); q.addColorStop(0, "rgba(0,0,0,.55)"); q.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = q; g.fillRect(sx, sy, sw, 46); g.restore();
+}
+// ── the name on the roof ─────────────────────────────────────────────
+const roof = on => canvas(1500, 380, (g) => { g.strokeStyle = "#2b333a"; g.lineWidth = 7; for (let x = 90; x < 1440; x += 132) line(g, [x, 210], [x, 380]); line(g, [40, 300], [1460, 300]); g.font = "196px Shrik"; g.textAlign = "center"; g.lineJoin = "round"; g.fillStyle = on ? "#7c1118" : "#1c0d10"; g.fillText("PathRenamer", 750, 236); if (on) { g.shadowColor = "#ff3d3d"; g.shadowBlur = 46; } g.strokeStyle = on ? "#ffd9c9" : "#3a2226"; g.lineWidth = 7; g.strokeText("PathRenamer", 750, 236); if (on) g.strokeText("PathRenamer", 750, 236); });
+const roofOff = roof(false), roofOn = roof(true);
+
+const world = canvas(W, H, () => {}), g = world.getContext("2d"), small = canvas(240, 135, () => {}), sg = small.getContext("2d");
+function power(t) {                                                 // the sign's light: it flickers on, half dies at "stop here"
+  if (t < .9) return 0; if (t < 1.5) return [1, 0, .7, .15, 1, .4][Math.floor((t - .9) * 10)] ?? 1;
+  if (t > 69.2) return 1 - ss(69.2, 69.8, t); return 1 - .62 * ss(21.2, 21.3, t) * (1 - ss(22.1, 22.2, t));
+}
+export function seek(t) {
+  const L = power(t), far = 1 - io((t - 1.2) / 1.1) + io((t - 63.6) / 1.1), z = mix(1, .705, clamp(far)), ox = W / 2 - 960 * z, oy = H - 1080 * z - 0;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#04070d"; g.fillRect(0, 0, W, H); g.setTransform(z, 0, 0, z, ox, oy);
+  g.drawImage(dark, X0, Y0); g.globalAlpha = L; g.drawImage(lit, X0, Y0); g.globalAlpha = 1;
+  const R = t > 64.6 && t < 69.5 ? 1 : t < 1.5 ? L : 1; g.drawImage(R > .5 ? roofOn : roofOff, 210, -398);
+  g.fillStyle = "#3a3226"; g.fillRect(SIGN.x, SIGN.y, SIGN.w, SIGN.h); g.globalAlpha = .12 + .88 * L; g.drawImage(face, SIGN.x, SIGN.y); g.globalAlpha = 1;
+  g.fillStyle = "rgba(90,60,30,.32)"; for (const y of t < 7.2 || (t > 12.2 && t < 15.8) ? [mid - 66, mid + 66] : [mid]) g.fillRect(SIGN.x, y - 2, SIGN.w, 4);
+  g.save(); g.beginPath(); g.rect(SIGN.x, SIGN.y, SIGN.w, SIGN.h); g.clip(); drawSign(t); g.restore();
+  // the bulbs run only while the sign changes
+  const run = [[1.5, 2.6], [7.2, 8.4], [15.8, 17], [22.2, 24.6], [27.6, 28.4], [36.4, 37.4], [48, 49.8], [63.6, 65.4]].some(([a, b]) => t > a && t < b);
+  bulbs.forEach(([x, y], i) => { const on = L * (run && (i + Math.floor(t * 12)) % 3 === 0 ? .12 : 1); g.fillStyle = on > .5 ? "#fff4d4" : "#6d4c26"; g.beginPath(); g.arc(x, y, 8.5, 0, 7); g.fill(); if (on > .05) { g.globalCompositeOperation = "lighter"; g.globalAlpha = on * .62; g.drawImage(warm, x - 34, y - 34, 68, 68); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; } });
+  drawStage(t); if (L < 1) { g.fillStyle = `rgba(3,6,12,${(1 - L) * .72})`; g.fillRect(STAGE.x - 16, STAGE.y - 6, STAGE.w + 32, STAGE.h + 30); }
+  // wet pavement: the picture above, upside down and blurred
+  g.setTransform(1, 0, 0, 1, 0, 0); const gy = oy + GROUND * z, hh = H - gy; sg.globalAlpha = 1; sg.drawImage(world, 0, 0, W, gy, 0, 0, 240, 135); g.fillStyle = "#0a0f15"; g.fillRect(0, gy, W, hh + 1);
+  g.save(); g.globalAlpha = .5; for (let y = 0; y < hh; y += 3) { const v = y / hh, src = 135 * (1 - v * .62) - 1; g.drawImage(small, 0, src, 240, 1, Math.sin(y * .7 + t * 1.6) * 5 * v - 4, gy + y, W + 8, 3.5); } g.restore();
+  const q = g.createLinearGradient(0, gy, 0, H); q.addColorStop(0, "rgba(4,7,12,.1)"); q.addColorStop(1, "rgba(4,7,12,.72)"); g.fillStyle = q; g.fillRect(0, gy, W, hh + 1);
+  g.setTransform(z, 0, 0, z, ox, oy); if (t < 22) { dune.fall(t); office.fall(t); }
+  // glow around everything bright
+  g.setTransform(1, 0, 0, 1, 0, 0); out.globalCompositeOperation = "source-over"; out.globalAlpha = 1; out.drawImage(world, 0, 0); sg.drawImage(world, 0, 0, 240, 135); out.globalCompositeOperation = "lighter"; out.globalAlpha = .13; out.imageSmoothingQuality = "high"; out.drawImage(small, -14, -10, W + 28, H + 20); out.globalAlpha = 1; out.globalCompositeOperation = "source-over";
+  const v = out.createRadialGradient(960, 520, 640, 960, 540, 1230); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.5)"); out.fillStyle = v; out.fillRect(0, 0, W, H);
+  const b = Math.max(1 - ss(0, .5, t), ss(69.5, 70, t)); if (b) { out.fillStyle = `rgba(0,0,0,${b})`; out.fillRect(0, 0, W, H); }
+}
+window.seek = seek; window.LEN = LEN; window.ready = true;

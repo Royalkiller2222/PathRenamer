@@ -158,6 +158,43 @@ def test_settings_save_automation(main, qapp, monkeypatch, tmp_path):
     assert main.License(c).trial_active() and "trial has started" in shown[0]
 
 
+def test_an_own_subtitle_account_needs_no_pro(main, qapp, monkeypatch, make_window):
+    """Signed in, downloads count towards the user's own account and cost us nothing."""
+    import licensing
+    monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", "org")
+    monkeypatch.setattr(main.QMessageBox, "information", lambda *a: pytest.fail("no trial, no message"))
+    d = main.SettingsDialog(dict(main.DEFAULTS, **ended_trial()))
+    d.os_user.setText("me")
+    assert not d.subs_auto.isEnabled()                                          # no password yet
+    d.os_pass.setText("secret")
+    assert d.subs_auto.isEnabled() and "your own OpenSubtitles account" in d.subs_how.text()
+    d.subs_auto.setChecked(True)
+    d._save()
+    assert d.cfg["subs_auto"] and not main.License(d.cfg).allows()
+    assert main.automatic_subtitles(d.cfg, main.License(d.cfg))
+    d = main.SettingsDialog(d.cfg)
+    assert d.subs_auto.isChecked()
+    d.os_pass.setText("")                                                       # the account is gone: Pro again
+    assert not d.subs_auto.isEnabled() and not d.subs_auto.isChecked()
+
+
+def test_the_own_account_can_be_tested(main, qapp, monkeypatch):
+    d = main.SettingsDialog(dict(main.DEFAULTS))
+    d.os_test.click()
+    assert "username and password" in d.os_status.text()
+    d.os_user.setText("me")
+    d.os_pass.setText("secret")
+    monkeypatch.setattr(main.OpenSubtitlesClient, "login", lambda self: {"allowed_downloads": 20})
+    d.os_test.click()
+    assert wait_until(qapp, lambda: "20 downloads a day" in d.os_status.text())
+
+    def refused(self):
+        raise main.OpenSubtitlesError("OpenSubtitles didn't accept your username or password.")
+    monkeypatch.setattr(main.OpenSubtitlesClient, "login", refused)
+    d.os_test.click()
+    assert wait_until(qapp, lambda: "didn't accept" in d.os_status.text()) and d.os_test.isEnabled()
+
+
 def test_pro_switches_lock_after_the_trial(main, qapp, monkeypatch):
     import licensing
     monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", "org")
@@ -166,7 +203,7 @@ def test_pro_switches_lock_after_the_trial(main, qapp, monkeypatch):
     assert not d.subs_auto.isEnabled() and not d.subs_auto.isChecked()          # subtitles: Pro
     assert d.watch_auto.isEnabled() and d.watch_auto.isChecked()               # free
     assert d.server_auto.isEnabled() and d.server_auto.isChecked()
-    assert "trial has ended" in d.pro_status.text()
+    assert "trial has ended" in d.pro_status.text() and "trial has ended" in d.subs_how.text()
     early = main.SettingsDialog(dict(main.DEFAULTS))
     monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", "")
     early = main.SettingsDialog(dict(main.DEFAULTS))

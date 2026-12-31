@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.12.0
+
+- **Automatic subtitles are free with your own OpenSubtitles account.** Sign in
+  under Settings → Subtitles (a free account is enough) and missing subtitles are
+  downloaded after every rename, without Pro and without a trial. **Test Sign-In**
+  shows how many downloads a day the account allows. The same in Docker.
+- Settings and messages say why Pro costs money: only because downloads without
+  your own account cost us money.
+
 ## 1.11.1
 
 - Fixed a crash: PathRenamer could close by itself after a window was closed
