@@ -212,6 +212,10 @@ Subtitles, and subtitles that were just downloaded.
   name that thread's object. Let the signal bring its sender.
 - Pass every Qt object that the video player's threads connect to through
   `settle()`, or the window freezes now and then (see there).
+- Start threads with `run_in_background()` (ui.py), never with `threading.Thread`
+  directly, and leave Python's clean-up to `keep_tidy()`. Python would otherwise
+  destroy closed windows in a busy background thread while their timers still
+  fire in the UI thread: a crash that only some Windows machines showed.
 - `QMediaMetaData.keys()` crashes PyQt; ask for one key at a time.
 - Always ask Qt for 48 kHz sound: with TrueHD at lower rates it waits forever.
 - numpy and webrtcvad are only imported when needed. The Docker version

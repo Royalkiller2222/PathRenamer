@@ -1,40 +1,36 @@
-# Temporary: does the fix end the crash on Windows? Removed before merging.
+# Temporary: old and new code in turn on the same Windows machine. Removed before merging.
 name: Crash hunt
 on: pull_request
 jobs:
   hunt:
-    name: hunt ${{ matrix.code }} ${{ matrix.n }}
+    name: hunt ${{ matrix.n }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        code: [before, after]
-        n: [1, 2, 3]
-        include:
-          - {code: debugger, n: 1}
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          path: new
+      - uses: actions/checkout@v4
+        with:
+          path: old
+          ref: f00290c
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r src/requirements-lock.txt pytest==9.1.1
-      - if: matrix.code != 'after'
-        run: git checkout f00290c -- src tests
+      - run: pip install -r new/src/requirements-lock.txt pytest==9.1.1
       - shell: pwsh
         run: |
-          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"; $py = (Get-Command python).Source
-          $crashes = 0; $runs = 0
-          foreach ($try in 1..8) {
-            $runs++
-            if ("${{ matrix.code }}" -eq "debugger") {
-              & $cdb -hd -G -y "srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c "sxd av;sxd eh;g;.echo CRASHED-HERE;.lastevent;r;kn 45;.echo ALL-THREADS;~*kn 14;q" $py -m pytest -q > out.txt 2>&1
-              if (Select-String -Path out.txt -Pattern "^CRASHED-HERE" -CaseSensitive -Quiet) { $crashes++; $i = (Select-String -Path out.txt -Pattern "^CRASHED-HERE")[0].LineNumber; Get-Content out.txt | Select-Object -Skip ($i - 8) -First 300; break }
-            } else {
-              python -m pytest -q > out.txt 2>&1; if ($LASTEXITCODE -ne 0) { $crashes++; "code $LASTEXITCODE"; Get-Content out.txt -Tail 25 }
+          $crashes = @{old = 0; new = 0}; $cpu = (Get-CimInstance Win32_Processor).Name
+          foreach ($try in 1..5) {
+            foreach ($code in "old", "new") {
+              Push-Location $code; python -m pytest -q > ../out.txt 2>&1; $exit = $LASTEXITCODE; Pop-Location
+              if ($exit -ne 0) { $crashes[$code]++ }
+              "$code $try exit $exit $(Get-Content out.txt -Tail 1)"
+              if ($code -eq "new" -and $exit -ne 0) { Get-Content out.txt -Tail 40 }
             }
-            Get-Content out.txt -Tail 1
           }
-          "RESULT ${{ matrix.code }}: $crashes of $runs runs crashed"; exit 0
+          "RESULT old $($crashes.old) of 5, new $($crashes.new) of 5 crashed, $cpu"; exit 0
