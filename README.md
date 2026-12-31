@@ -4,7 +4,7 @@ PathRenamer renames your TV shows, movies and anime so Plex, Jellyfin, Emby and 
 
 **[Download the latest version](https://github.com/Royalkiller2222/PathRenamer/releases/latest)** for Windows: run `PathRenamer-Setup-x.x.x.exe`. On a server, NAS, Linux or Mac: **[use Docker](DOCKER.md)**. Guides and FAQ: **[royalkiller2222.github.io/PathRenamer](https://royalkiller2222.github.io/PathRenamer/)**
 
-Preview of the app
+See every new name before anything moves:
 
 <p align="center">
   <img width="1280" alt="PathRenamer app preview" src="website/static/img/app-dark.webp" />
@@ -23,7 +23,7 @@ Finds the episodes you don't have:
   <img width="900" alt="The Check My Library window with missing episodes" src="website/static/img/app-library.webp" />
 </p>
 
-Shows similar results! Max 10.
+Wrong match? Pick the right one from up to 10 similar titles:
 
 <p align="center">
   <img width="899" height="677" alt="Similar results preview" src="https://github.com/user-attachments/assets/e1a88523-efdc-4a16-aed9-c1483d67e398" />
@@ -42,6 +42,8 @@ Support me at: https://ko-fi.com/pathrenamer
 
 Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes every file of it at once, and PathRenamer remembers your pick. You can also right-click a row to fix its name or episode. **Undo** puts files back, and **Edit → Rename History** can undo older renames too.
 
+**On its own:** turn on **Tools → Watch Folder**, pick your downloads folder and tick **Rename the files PathRenamer is sure about automatically**. New files then go into your library as soon as they finish downloading; the ones PathRenamer isn't sure about wait for you.
+
 ## Highlights
 
 - Knows shows and movies by their title in many languages, tells remakes and same-name shows apart, and says why it chose a match
@@ -50,6 +52,8 @@ Wrong show? Right-click a file → **Wrong Show? Change All Files To** fixes eve
 - Subtitles are found and renamed with their video, with the right language
 - Featurettes, trailers and other extras go into their movie's folder, where Plex, Jellyfin and Emby show them
 - Episodes without numbers, or with wrong ones, are found by their episode title
+- Folders with a database number, as Sonarr and Radarr write them (`The Office (2005) {tvdb-73244}`), are matched by that number
+- Aired, DVD, streaming or absolute order. Absolute order writes one long season 1 (`One Piece S01E1071`), which media servers can read
 - Files whose name says nothing (`3f2a9c7e5b1d.mkv`) can be found by their fingerprint, when someone made subtitles for that exact file
 - Download missing subtitles from OpenSubtitles.com
 - Check your library: which episodes are missing, what you have twice, what can't be recognized, and what airs next
@@ -109,4 +113,4 @@ Turning on automatic subtitles starts a free 14-day trial. Pro costs $5 a year o
 
 ## License
 
-PathRenamer is free software under the [GNU General Public License v3.0](LICENSE): you may use, study, share and change it, and anything you share that is built from it must stay under the same license. PathRenamer Pro is a paid license key for the automatic features; buying it supports development because api keys aren't free.
+PathRenamer is free software under the [GNU General Public License v3.0](LICENSE): you may use, study, share and change it, and anything you share that is built from it must stay under the same license. PathRenamer Pro is a paid license key for automatic subtitle downloads; buying it supports development, because API keys aren't free.
