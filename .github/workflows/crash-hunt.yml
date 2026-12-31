@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: old
-          ref: f00290c
+          ref: f00290c0b372e979350881c7d1a19e0917cde3a6
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
