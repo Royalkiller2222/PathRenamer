@@ -1,35 +1,40 @@
-# Temporary: names the native code that crashes in the player tests on Windows. Removed before merging.
+# Temporary: does the fix end the crash on Windows? Removed before merging.
 name: Crash hunt
 on: pull_request
 jobs:
   hunt:
+    name: hunt ${{ matrix.code }} ${{ matrix.n }}
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        code: [before, after]
         n: [1, 2, 3]
+        include:
+          - {code: debugger, n: 1}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip install -r src/requirements-lock.txt pytest==9.1.1
+      - if: matrix.code != 'after'
+        run: git checkout f00290c -- src tests
       - shell: pwsh
         run: |
-          (Get-CimInstance Win32_Processor).Name
-          $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps"; New-Item -Force $k | Out-Null
-          New-Item -ItemType Directory -Force C:\dumps | Out-Null
-          Set-ItemProperty $k DumpFolder C:\dumps; Set-ItemProperty $k DumpType 2 -Type DWord; Set-ItemProperty $k DumpCount 3 -Type DWord
-          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
-          foreach ($try in 1..7) {
-            "=== try $try"
-            python -m pytest -q > out.txt 2>&1; $code = $LASTEXITCODE
-            Get-Content out.txt -Tail 2
-            if ($code -ne 0) {
-              "CRASHED code $code"; Select-String -Path out.txt -Pattern "fatal" -Context 0,40 | Out-String -Width 200
-              Start-Sleep 8; $d = Get-ChildItem C:\dumps -Filter *.dmp | Select-Object -First 1; "dump: $d"
-              if ($d) { & $cdb -z $d.FullName -y "srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c ".ecxr;kn 45;.echo ALL-THREADS;~*kn 16;.echo MODULES;lm;q" 2>&1 | Select-Object -Last 420 }
-              break
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"; $py = (Get-Command python).Source
+          $crashes = 0; $runs = 0
+          foreach ($try in 1..8) {
+            $runs++
+            if ("${{ matrix.code }}" -eq "debugger") {
+              & $cdb -hd -G -y "srv*C:\sym*https://msdl.microsoft.com/download/symbols" -c "sxd av;sxd eh;g;.echo CRASHED-HERE;.lastevent;r;kn 45;.echo ALL-THREADS;~*kn 14;q" $py -m pytest -q > out.txt 2>&1
+              if (Select-String -Path out.txt -Pattern "^CRASHED-HERE" -CaseSensitive -Quiet) { $crashes++; $i = (Select-String -Path out.txt -Pattern "^CRASHED-HERE")[0].LineNumber; Get-Content out.txt | Select-Object -Skip ($i - 8) -First 300; break }
+            } else {
+              python -m pytest -q > out.txt 2>&1; if ($LASTEXITCODE -ne 0) { $crashes++; "code $LASTEXITCODE"; Get-Content out.txt -Tail 25 }
             }
+            Get-Content out.txt -Tail 1
           }
+          "RESULT ${{ matrix.code }}: $crashes of $runs runs crashed"; exit 0

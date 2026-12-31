@@ -6,7 +6,6 @@ that change something are asked for one by one: moving a copy to the Recycle
 Bin, and putting files into the main window's list to rename them there."""
 import csv
 import logging
-import threading
 import time
 from pathlib import Path
 
@@ -20,7 +19,7 @@ import library
 from core import SUB_EXT, find_subtitle_siblings
 from opensubs import parse_languages
 from themes import THEMES
-from ui import BackgroundJobs, WrapDelegate, show_in_folder
+from ui import BackgroundJobs, WrapDelegate, run_in_background, show_in_folder
 
 log = logging.getLogger("PathRenamer")
 
@@ -308,7 +307,7 @@ class CheckupWindow(QDialog):
                 self._found.emit(check, None)
             except RuntimeError:                 # PathRenamer was closed meanwhile
                 pass
-        threading.Thread(target=work, daemon=True).start()
+        run_in_background(work)
         self._clock.start()
         self._show_progress()
         self._fill()

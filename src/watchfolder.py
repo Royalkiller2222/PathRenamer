@@ -4,12 +4,12 @@ thread, so a slow network drive never freezes the window, and folder
 change notifications make new files show up within seconds.
 """
 import os
-import threading
 import time
 from pathlib import Path
 
 from PyQt6.QtCore import QFileSystemWatcher, QObject, QTimer, pyqtSignal
 
+from ui import run_in_background
 from watchscan import Settler, scan_tree
 
 MAX_WATCHED_DIRS = 400          # operating systems limit how many folders can be watched
@@ -89,8 +89,8 @@ class FolderWatcher(QObject):
         self._scanning = True
         self._settler.settle_seconds = self.settle_seconds
         known = set(self._settler.known)
-        threading.Thread(target=self._scan, args=(self._generation, str(self._folder), known),
-                         daemon=True).start()
+        generation, folder = self._generation, str(self._folder)
+        run_in_background(lambda: self._scan(generation, folder, known))
 
     def _check_in(self, seconds):
         ms = int(seconds * 1000)
