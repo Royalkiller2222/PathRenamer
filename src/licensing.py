@@ -62,7 +62,7 @@ DAY = 86400
 
 # Pro features: config switch -> what it does
 PRO_FEATURES = {
-    "subs_auto": "Download missing subtitles after every rename",
+    "subs_auto": "Missing subtitles downloaded after every rename, without an account of your own",
 }
 
 # The sealed state lives in the config under STATE_KEY. Plain values under the

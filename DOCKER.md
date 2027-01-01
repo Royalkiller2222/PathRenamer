@@ -13,10 +13,11 @@ feature:
 | Ask Plex, Jellyfin, Emby or Kodi to scan (`scan`) | Yes | Yes |
 | Rename new downloads on their own (`watch`) | Yes | Yes |
 | The media server scans right after every rename | Yes | Yes |
-| Download missing subtitles after every rename | | Yes |
+| Download missing subtitles after every rename | With your own OpenSubtitles account | Yes |
 
-Pro is only for what costs money to run (OpenSubtitles' API). It comes with
-a free 14-day trial, which starts when automatic subtitles are turned on.
+So the whole program is free if you use your own (free) OpenSubtitles account,
+see [Automatic subtitles](#automatic-subtitles). Pro only costs money because
+downloads without your account cost us money.
 
 ## Start it with Docker Compose
 
@@ -181,6 +182,22 @@ When the server sees your files under other paths than PathRenamer does
 library instead of only the new folder. Turn the scan after renaming on
 with `pathrenamer config set plex_auto_scan true` (for every server type).
 
+## Automatic subtitles
+
+Missing subtitles can be downloaded after every rename. With your own account
+from [OpenSubtitles.com](https://www.opensubtitles.com/en/users/sign_up) (a free
+one is enough) this costs nothing: the downloads count towards your account's
+daily limit.
+
+```sh
+pathrenamer config set opensubtitles_username YOUR_NAME
+pathrenamer config set opensubtitles_password YOUR_PASSWORD
+pathrenamer config set subs_languages "English, Dutch"
+pathrenamer config set subs_auto true
+```
+
+Without an account, this is part of Pro and starts with a free 14-day trial.
+
 ## PathRenamer Pro
 
 ```sh
@@ -190,8 +207,7 @@ pathrenamer license deactivate             # to move the license to another comp
 ```
 
 Pro is checked with the license server once a week and keeps working
-offline for 30 days. Turn on subtitles after renaming with
-`pathrenamer config set subs_auto true`.
+offline for 30 days.
 
 ## Updating
 

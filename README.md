@@ -5,11 +5,11 @@ PathRenamer renames your TV shows, movies and anime so Plex, Jellyfin, Emby and 
 **[Download the latest version](https://github.com/Royalkiller2222/PathRenamer/releases/latest)** for Windows: run `PathRenamer-Setup-x.x.x.exe`. On a server, NAS, Linux or Mac: **[use Docker](DOCKER.md)**. Guides and FAQ: **[royalkiller2222.github.io/PathRenamer](https://royalkiller2222.github.io/PathRenamer/)**
 
 <p align="center">
-  <a href="https://royalkiller2222.github.io/PathRenamer/"><img width="720" alt="The PathRenamer film: an unreadable file name on a road sign turns into Movies, Dune Part Two (2024)" src="website/static/film/preview.webp" /></a><br>
-  <sub><a href="https://royalkiller2222.github.io/PathRenamer/">Watch the whole film with sound</a> (53 seconds)</sub>
+  <a href="https://royalkiller2222.github.io/PathRenamer/"><img width="720" alt="The PathRenamer film: messy file names in PathRenamer get clean new names, for example Movies, Dune Part Two (2024)" src="website/static/film/preview.webp" /></a><br>
+  <sub><a href="https://royalkiller2222.github.io/PathRenamer/">Watch the whole film with sound</a> (74 seconds)</sub>
 </p>
 
-**Free:** everything that runs on your own PC or server. **Paid (Pro):** only automatic subtitle downloads, because they need a paid API.
+**The whole app can be free.** Only one thing costs us money when you use it: downloading subtitles for you. Sign in with your own free OpenSubtitles account and that's free too. **Pro** does it without an account.
 
 See every new name before anything moves:
 
@@ -111,13 +111,14 @@ The same renaming, without a window: `docker compose up -d` with [docker-compose
 
 Almost everything is free, forever: renaming, the watch folder that renames new downloads on its own, Plex, Jellyfin, Emby and Kodi scans, presets for aired, DVD, streaming and absolute order, Docker, everything.
 
-**PathRenamer Pro** is only for what costs money to run:
+**Subtitles downloaded automatically after every rename** are free too, with your own OpenSubtitles account:
 
-- Missing subtitles downloaded automatically after every rename (OpenSubtitles' API is paid per download)
-- Later: the hosted metadata service
+1. Create a free account at [OpenSubtitles.com](https://www.opensubtitles.com/en/users/sign_up).
+2. Type its username and password under **Settings → Subtitles**. **Test Sign-In** shows how many downloads a day it allows.
+3. Turn on **Download missing subtitles after renaming**.
 
-Turning on automatic subtitles starts a free 14-day trial. Pro costs $5 a year or $19 once ([pricing](https://royalkiller2222.github.io/PathRenamer/pricing/)), with a 14-day refund.
+**PathRenamer Pro** is for people who don't want an account. It only costs money because it costs us money: we pay OpenSubtitles for those downloads. Without an account, turning on automatic subtitles starts a free 14-day trial. Pro costs $5 a year or $19 once ([pricing](https://royalkiller2222.github.io/PathRenamer/pricing/)), with a 14-day refund.
 
 ## License
 
-PathRenamer is free software under the [GNU General Public License v3.0](LICENSE): you may use, study, share and change it, and anything you share that is built from it must stay under the same license. PathRenamer Pro is a paid license key for automatic subtitle downloads; buying it supports development, because API keys aren't free.
+PathRenamer is free software under the [GNU General Public License v3.0](LICENSE): you may use, study, share and change it, and anything you share that is built from it must stay under the same license. PathRenamer Pro is a paid license key for automatic subtitle downloads without an account of your own.

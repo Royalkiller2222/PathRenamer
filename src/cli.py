@@ -204,8 +204,8 @@ def subtitle_client(cfg):
 
 
 def after(cfg, lic, renamer, result, cands, kind, stamp=False):
-    """Like the app: missing subtitles (Pro), then a media server scan."""
-    subs_on = bool(cfg.get("subs_auto")) and lic.allows("subs_auto")
+    """Like the app: missing subtitles (own account or Pro), then a media server scan."""
+    subs_on = core.automatic_subtitles(cfg, lic)
     scan_on = bool(cfg.get("plex_auto_scan"))
     if not result.succeeded or not (subs_on or scan_on):
         return
@@ -320,15 +320,18 @@ class Watcher:
         say(text, self.stamp)
 
     def start_trial_if_needed(self):
-        """Subtitles after renaming are the one Pro part: turning them on starts the trial."""
-        if not self.cfg.get("subs_auto") or not self.lic.enabled or self.lic.allows():
+        """Subtitles after renaming are the one Pro part, unless they use an account of
+        one's own: turning them on starts the trial."""
+        if (not self.cfg.get("subs_auto") or not self.lic.enabled or self.lic.allows()
+                or core.own_subtitle_account(self.cfg)):
             return
         if self.lic.can_try() and self.lic.start_trial():
             save_license(self.lic)
             self.log("Your free 14-day Pro trial has started: missing subtitles are downloaded after renaming.")
         else:
-            self.log("Downloading subtitles after renaming is part of PathRenamer Pro; renaming goes on as "
-                     f"usual. Get Pro: {BUY_URL}")
+            self.log("Your Pro trial has ended, so no subtitles are downloaded after renaming; renaming goes on as "
+                     "usual. Use your own free OpenSubtitles account (pathrenamer config set opensubtitles_username "
+                     f"NAME, then opensubtitles_password), or get Pro: {BUY_URL}")
 
     def handle(self, paths):
         files = [p for p in paths if p.exists()]
@@ -661,7 +664,10 @@ def cmd_license(args, cfg):
     save_license(lic)
     say(lic.summary())
     if args.action == "status" and lic.enabled and not lic.is_pro():
-        say(f"Get Pro: {BUY_URL}")
+        if core.own_subtitle_account(cfg):
+            say("Automatic subtitles use your own OpenSubtitles account: they're free, without Pro.")
+        else:
+            say(f"Get Pro: {BUY_URL}\nOr use your own free OpenSubtitles account: then automatic subtitles are free.")
     return 0
 
 

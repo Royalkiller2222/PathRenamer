@@ -128,3 +128,11 @@ def test_plex_names_for_downloads(tmp_path):
     assert subtitle_name(video, SubtitleResult(2, "spa", file_name="x.ass", hearing_impaired=True), taken) \
         == "Movie (2010).spa.sdh.ass"
     assert subtitle_name(video, SubtitleResult(3, "fre", file_name="x.zip"), taken) == "Movie (2010).fre.srt"
+
+
+def test_a_sign_in_without_a_token_downloads_nothing():
+    """Going on would use the app's downloads instead of the user's own."""
+    session = FakeSession({("POST", f"{API_URL}/login"): FakeResponse(json={"status": 200})})
+    client = OpenSubtitlesClient("key", "me", "secret", session=session)
+    with pytest.raises(OpenSubtitlesError, match="didn't sign you in"):
+        client.login()

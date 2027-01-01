@@ -1,6 +1,6 @@
 """The film's music and noises, made from nothing. 120 beats a minute, a bar is two seconds."""
 import numpy as np; from scipy.signal import butter,sosfilt,fftconvolve; from scipy.io import wavfile
-R=44100; LEN=53; N=LEN*R; rnd=np.random.default_rng(4); t=np.arange(N)/R; mix=np.zeros((N,2)); wet=np.zeros((N,2)); drums=np.zeros((N,2))
+R=44100; LEN=74; N=LEN*R; rnd=np.random.default_rng(4); t=np.arange(N)/R; mix=np.zeros((N,2)); wet=np.zeros((N,2)); drums=np.zeros((N,2))
 f=lambda n:440*2**((n-69)/12)
 def lp(x,c,b="low",o=2): return sosfilt(butter(o,np.array(c)/(R/2),b,output="sos"),x,axis=0)
 def add(at,x,g=1,pan=0,rev=0,bus=None):
@@ -19,46 +19,42 @@ def whoosh(d,up=1): x=T(d); n=rnd.normal(size=len(x)); k=x/d; e=(k**2.2*np.exp(-
 def ping(p,d=.9): x=T(d); return (np.sin(2*np.pi*p*x+1.5*np.sin(2*np.pi*p*2.01*x)*np.exp(-x*9)))*np.exp(-x*5)
 chords=[(45,[57,60,64,71]),(41,[57,60,65,67]),(48,[55,60,64,71]),(43,[55,59,62,69])]
 on=lambda a,s:any(x<=a<y for x,y in s)
-full=[(6,13),(16,18),(19.5,33.9),(34,39),(41,48.95)]; pads=[(0,13),(14.5,39),(41,49)]
-for bar in range(27):
-    a=bar*2; root,ch=chords[(bar+1)%4 if a>=6 else 0]
-    if a>=49-1: root,ch=(45,[57,61,64,71])
-    if a<48.9 and on(a,pads):                                                     # pad
-        d=2.25; e=env(int(d*R),.25,.3); x=sum(saw(f(n),d,.007)[:len(e)] for n in ch)/4; add(a,lp(x,700+900*min(1,a/20))*e,.17,-.35,.5); add(a+.01,lp(sum(saw(f(n)*1.003,d,.007)[:len(e)] for n in ch)/4,900)*e,.17,.35,.5)
+full=[(7,19),(22,57),(60,66.5),(67,72)]; pads=[(0.2,19),(21.7,67),(67,72)]
+def click(): x=T(.05); return lp(rnd.normal(size=len(x)),[1800,7000],"band")*np.exp(-x*150)*1.5+.6*np.sin(2*np.pi*900*x)*np.exp(-x*160)
+def tick(p): x=T(.12); return np.sin(2*np.pi*p*x)*np.exp(-x*55)
+for bar in range(37):
+    a=bar*2; root,ch=chords[bar%4]
+    if a>=67: root,ch=(45,[57,61,64,71])
+    if on(a,pads) or a==0:
+        d=2.25; e=env(int(d*R),.25,.3); x=sum(saw(f(n),d,.007)[:len(e)] for n in ch)/4; add(a,lp(x,750+900*min(1,a/24))*e,.15,-.35,.5); add(a+.01,lp(sum(saw(f(n)*1.003,d,.007)[:len(e)] for n in ch)/4,1000)*e,.15,.35,.5)
     for i in range(8):
         b=a+i*.25
-        if on(b,full):                                                            # bass in eighths
-            d=.22; x=lp(saw(f(root-12 if i%4!=3 else root),d,.002,2)+.7*np.sign(np.sin(2*np.pi*f(root-12)*T(d))),420)*env(int(d*R),.004,.06); add(b,x,.34)
-        if on(b,[(6,13),(16,18),(21.5,39),(41,48.95)]): add(b+.125 if 0 else b,hat(i%2),.13 if i%2 else .09,.2)
+        if on(b,full):
+            d=.22; x=lp(saw(f(root-12 if i%4!=3 else root),d,.002,2)+.7*np.sign(np.sin(2*np.pi*f(root-12)*T(d))),420)*env(int(d*R),.004,.06); add(b,x,.32)
+        if on(b,[(8,19),(24,57),(62,72)]): add(b,hat(i%2),.10 if i%2 else .07,.2)
     for i in range(4):
         b=a+i*.5
-        if on(b,full) or b in (0,1,2,3): add(b,kick(),.85 if b>=6 else .5,bus=drums)
-        if i%2 and on(b,full) and b>=8: add(b,snare(),.33,0,.18)
-    for i in range(16):                                                           # the melody: ahead of the beat while the subtitles are
+        if on(b,full) or (i%2==0 and on(b,[(2,7),(57,60)])): add(b,kick(),.78 if on(b,full) else .4,bus=drums)
+        if i%2 and on(b,full) and b>=13: add(b,snare(),.27,0,.18)
+    for i in range(16):                                                           # the melody runs ahead of the beat while the subtitles do
         b=a+i*.125
-        if on(b,[(8,12.9),(16,17.9),(21.5,33.9),(35.75,39),(41,48.9)]) and (i*3+bar)%8 not in (2,5):
-            off=-.105 if 23.4<=b<25.75 else 0; n=ch[(i*5+bar)%4]+12*(1+(i%8==6)); add(b+off,lp(saw(f(n),.16,.003,3),3200)*env(int(.16*R),.003,.12),.16 if off==0 else .22,.5*np.sin(b*2.1),.35)
-# engine and road
-road=lp(rnd.normal(size=N),[60,420],"band"); lv=np.interp(t,[0,1.9,3.1,7,8.1,11.7,13,15.1,16.3,18.2,20.7,21.8,33.2,35.6,38.6,39.5,40.3,41.3,43.6,46.4,47.2,49.2,53],[.5,.35,.12,.12,.8,.8,.05,.05,.7,.12,.12,.6,.6,.2,.2,1,1,.9,.12,.12,.9,.1,0]); mix+=np.stack([road,np.roll(road,300)],1)*lv[:,None]*.16
-for k in range(7): add(3.5+k*.25,whoosh(.2),.1); add(3.5+k*.25+.56+.05*(k%3),clank([620,540,700,480,660,510,430][k]),.2,[-.5,.6,0,.4,-.3,.7,-.1][k],.35)
-add(5.55,whoosh(.7),.9,0,.3); add(6.08,clank(210),.42,0,.6)
-for x,p in ((8.33,.6),(9.08,-.6),(9.83,.6),(10.58,-.6)): add(x-.35,whoosh(.5),.6,p,.2); add(x+.02,clank(380),.2,p,.4); add(x+.62,whoosh(.45),.7,p*1.3)
-x=T(.85); add(12.05,lp(rnd.normal(size=len(x)),[700,3200],"band")*np.exp(-((x-.4)/.22)**2),.16)      # brakes
-for k in range(5): add(13.0+k*.5,ping(1250,.09),.16,-.4 if k%2 else .4,.2)
-add(14.45,clank(260),.3,0,.4); d=1.5; x=T(d); add(14.5,lp(rnd.normal(size=len(x)),[900,7000],"band")*(x/d)**2.5,.3,0,.3); add(14.5,np.sin(2*np.pi*(110*x+110*x**2/d*1.5))*(x/d)**2,.14)
-for k in range(3): add(18.0+k*.5,ping(880,.12),.13,0,.3)
-add(19.5,ping(f(76)),.2,0,.5); add(19.62,ping(f(81)),.24,.3,.6)
-add(25.3,whoosh(.6),.8,.4,.2); add(26.0,ping(f(81)),.18,.3,.6); add(26.0,ping(f(88)),.14,-.3,.6)
-for e in (5,9,10,11): add(28.7+e*.33-1.15,ping(f(88 if e!=11 else 91),.5),.17,.6 if e%2 else -.6,.6)
-for i,n in enumerate((69,72,76,81)): add(34.75+i*.25,clank(300+60*i),.13,-.6+i*.4,.3); add(34.75+i*.25,ping(f(n)),.2,-.6+i*.4,.5)
-add(37.5,whoosh(.35),.5,.6); add(43.0,clank(230),.32,-.4,.5); add(44.0,clank(300),.26,.5,.5); add(44.05,ping(f(83)),.12,.5,.5); add(48.4,whoosh(.8),.8,0,.3)
-for n in (45-12,45,52,57,61,64,69,76): d=4.0; add(49,lp(saw(f(n),d,.006),2600)*env(int(d*R),.01,3.2),.11,rnd.uniform(-.5,.5),.7)
-add(49,kick(),1,bus=drums); add(49,ping(f(81),2),.14,.2,.8); add(49.12,ping(f(88),2),.12,-.2,.8)
+        if on(b,[(7,19),(24,57),(62,72)]) and (i*3+bar)%8 not in (2,5):
+            off=-.105 if 33<=b<37.4 else 0; n=ch[(i*5+bar)%4]+12*(1+(i%8==6)); add(b+off,lp(saw(f(n),.16,.003,3),3200)*env(int(.16*R),.003,.12),.14 if off==0 else .2,.5*np.sin(b*2.1),.35)
+for at,g in ((.2,.9),(4.9,.5),(6.5,.55),(12.9,.8),(24.0,.7),(31.9,.75),(35.3,.45),(37.0,.4),(39.7,.5),(43.9,.75),(50.9,.75),(56.9,.75),(61.7,.5),(66.6,.95)): add(at,whoosh(1.1 if g>.6 else .8),g*.75,.25,.3)
+for at in (6.35,29.4,36.85): add(at,click(),.6,.2,.12); add(at+.09,click(),.28,.2,.12)
+for i in range(5): add(6.9+i*.34,tick(f(76+(0,2,4,7,9)[i])),.2,.4,.3); add(6.9+i*.34,click(),.16,.4,.1)
+add(29.62,ping(f(76)),.18,-.2,.5); add(29.76,ping(f(81)),.2,.2,.6)
+add(37.4,lp(rnd.normal(size=int(1.2*R)),[500,3000],"band")*np.sin(np.pi*np.arange(int(1.2*R))/(1.2*R))**1.3,.16,.3,.15); add(38.65,ping(f(81)),.2,.3,.6); add(38.77,ping(f(88)),.15,-.3,.6)
+for i in range(4): add(45.9+i*.11,tick(f((88,86,83,81)[i])),.17,.1+.2*i,.5)
+for i,n in enumerate((69,72,76,81)): add(52.2+i*.75,click(),.22,-.4+i*.3,.2); add(52.2+i*.75,ping(f(n)),.2,-.4+i*.3,.5)
+x=T(1.0); add(19.0,(np.sin(2*np.pi*(150*x-50*x**2)))*np.exp(-x*3.2),.24,0,.3)
+for i in range(6): add(66.8+i*.09,click(),.14,-.7+.28*i,.2)
+for n in (45-12,45,52,57,61,64,69,76): d=4.6; add(68.4,lp(saw(f(n),d,.006),2500)*env(int(d*R),.02,3.4),.085,rnd.uniform(-.5,.5),.7)
+add(68.4,ping(f(81),2),.13,.2,.8); add(68.52,ping(f(88),2),.11,-.2,.8)
 x=T(2.2); ir=np.stack([rnd.normal(size=len(x))*np.exp(-x*3.4) for _ in (0,1)],1); ir=lp(ir,5000); w=np.stack([fftconvolve(wet[:,c],ir[:,c])[:N] for c in (0,1)],1); w*=.5/np.abs(w).max()
 duck=np.ones(N)
 for k in range(int(LEN/.5)):
     b=k*.5
     if on(b,full): i=int(b*R); n=min(int(.3*R),N-i); duck[i:i+n]=np.minimum(duck[i:i+n],.42+.58*(np.arange(n)/n)**.7)
 out=mix*duck[:,None]*.9+w*.55*duck[:,None]+drums
-a,b=int(39.1*R),int(40.85*R); src=out[int((39.1-5.6)*R):a][::-1]; idx=(np.arange(b-a)/(b-a)); idx=(idx**1.25*(len(src)-1)).astype(int); rew=src[idx]*.9; fade=np.minimum(1,np.minimum(np.arange(b-a),np.arange(b-a)[::-1])/900)[:,None]; out[a:b]=rew*fade      # the tape goes back
-out*=np.interp(t,[0,.4,51,53],[0,1,1,0])[:,None]; out=np.tanh(out*1.15/np.percentile(np.abs(out),99.7)*.8); wavfile.write("sound.wav",R,(out/np.abs(out).max()*.93*32767).astype(np.int16)); print("rms per 4 s",[round(20*np.log10(np.sqrt((out[i*4*R:(i+1)*4*R]**2).mean())+1e-9),1) for i in range(13)])
+out*=np.interp(t,[0,.3,72.4,74],[0,1,1,0])[:,None]; out=np.tanh(out*1.15/np.percentile(np.abs(out),99.7)*.8); wavfile.write("sound.wav",R,(out/np.abs(out).max()*.93*32767).astype(np.int16)); print("rms per 4 s",[float(round(20*np.log10(np.sqrt((out[i*4*R:(i+1)*4*R]**2).mean())+1e-9),1)) for i in range(18)])

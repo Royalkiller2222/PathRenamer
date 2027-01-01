@@ -3,8 +3,9 @@ movie or episode a file is when its name says nothing.
 
 Subtitles made for the exact release are found by the file's OpenSubtitles
 hash (its fingerprint); others by title (and season/episode). The app needs an API key (built
-into releases, or the user's own in Settings). Signing in with a free
-OpenSubtitles account raises the daily download limit.
+into releases, or the user's own in Settings). Without signing in,
+downloads count towards the app's key, which costs money. Signed in, they count
+towards the user's own account, so automatic downloads don't need Pro then.
 """
 import os
 import struct
@@ -165,6 +166,8 @@ class OpenSubtitlesClient:
             return {}
         data = self._call("POST", "/login", json={"username": self.username, "password": self.password})
         self.token = data.get("token")
+        if not self.token:             # going on without it would use the app's downloads, not the user's
+            raise OpenSubtitlesError("OpenSubtitles didn't sign you in. Try again in a few minutes.")
         host = data.get("base_url")
         if host and self.base_url == API_URL:          # VIP accounts get their own server
             self.base_url = f"https://{host}/api/v1"

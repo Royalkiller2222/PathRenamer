@@ -654,18 +654,50 @@ class SettingsDialog(QDialog):
         return w
 
     # ── Automation, Subtitles, Pro ──────────────────────────────────
-    def _pro_checkbox(self, text, key):
-        """A switch for a Pro feature. Turning one on starts the free trial;
-        after the trial they are locked until Pro is activated."""
-        box = QCheckBox(f"{text}  (Pro)")
-        allowed = self.license.can_try()
-        box.setChecked(bool(self.cfg.get(key)) and allowed)
+    def _own_account(self):
+        """Would the account typed on the Subtitles page pay for its own downloads?"""
+        return own_subtitle_account({"opensubtitles_username": self.os_user.text().strip(),
+                                     "opensubtitles_password": self.os_pass.text(),
+                                     "opensubtitles_api_key": self.os_key.text()})
+
+    def _update_subs_auto(self):
+        """Automatic subtitles: free with an account of one's own, else Pro (turning
+        them on starts the trial; after the trial they are locked)."""
+        lic, own = self.license, self._own_account()
+        allowed = own or lic.can_try()
         if not allowed:
-            box.setEnabled(False)
-            box.setToolTip("Part of PathRenamer Pro. Your trial has ended: see Settings → Pro.")
-        elif self.license.enabled and not self.license.is_pro():
-            box.setToolTip("Part of PathRenamer Pro. Turning it on starts a free 14-day trial.")
-        return box
+            self.subs_auto.setChecked(False)
+        self.subs_auto.setEnabled(allowed)
+        if own:
+            text = "Free: the downloads use your own OpenSubtitles account."
+        elif not lic.enabled:
+            text = "Unlocked for everyone for now. With your own OpenSubtitles account (below) it stays free."
+        elif lic.is_pro():
+            text = "Included in your Pro license."
+        elif not allowed:
+            text = ("Your Pro trial has ended. Sign in with your own free OpenSubtitles account below, or get Pro: "
+                    "it costs money only because these downloads cost us money.")
+        else:
+            text = ("Free with your own OpenSubtitles account (below). Without one it's part of Pro, only because "
+                    "the downloads cost us money. " + (f"Trial: {lic.trial_days_left()} days left." if
+                    lic.trial_active() else "Turning it on starts a free 14-day trial."))
+        self.subs_how.setText(text)
+
+    def _test_subtitle_account(self):
+        client = OpenSubtitlesClient(self.os_key.text().strip() or OPENSUBTITLES_APP_KEY, self.os_user.text(),
+                                     self.os_pass.text(), APP_VERSION)
+        if not client.username or not client.password:
+            self.os_status.setText("Type your username and password first.")
+            return
+        self.os_test.setEnabled(False)
+        self.os_status.setText("Signing in…")
+
+        def done(user, error):
+            self.os_test.setEnabled(True)
+            n = (user or {}).get("allowed_downloads")
+            self.os_status.setText(str(error) if error is not None else "Signed in."
+                                   + (f" Your account allows {n} downloads a day." if n else ""))
+        self.jobs.run(client.login, done)
 
     def _build_automation_tab(self, theme):
         w = QWidget()
@@ -832,8 +864,11 @@ class SettingsDialog(QDialog):
         self.subs_languages = QLineEdit(self.cfg.get("subs_languages", "English"))
         self.subs_languages.setPlaceholderText("e.g., English, Spanish")
         gl.addRow("Languages:", self.subs_languages)
-        self.subs_auto = self._pro_checkbox("Download missing subtitles after renaming", "subs_auto")
+        self.subs_auto = QCheckBox("Download missing subtitles after renaming")
+        self.subs_auto.setChecked(bool(self.cfg.get("subs_auto")))
         gl.addRow(self.subs_auto)
+        self.subs_how = _note_label("")
+        gl.addRow("", self.subs_how)
         self.subs_hi = QCheckBox("Prefer subtitles for the deaf and hard of hearing (SDH)")
         self.subs_hi.setChecked(bool(self.cfg.get("subs_hearing_impaired")))
         gl.addRow(self.subs_hi)
@@ -842,11 +877,11 @@ class SettingsDialog(QDialog):
         self.subs_fix.setToolTip("Listens to the video after a download, and moves the subtitles when they clearly\n"
                                  "don't fit. Nothing is changed when it isn't sure.")
         gl.addRow(self.subs_fix)
-        gl.addRow("", _note_label("Subtitles made for your exact file are picked first. Without Pro: select "
-                                  "files in the preview and choose Tools → Download Subtitles."))
+        gl.addRow("", _note_label("Subtitles made for your exact file are picked first. By hand it's always free: "
+                                  "select files in the preview and choose Tools → Download Subtitles."))
         L.addWidget(grp)
 
-        grp2 = QGroupBox("OpenSubtitles Account (optional)")
+        grp2 = QGroupBox("Your Own OpenSubtitles Account (optional)")
         g2 = QFormLayout(grp2)
         self.os_user = QLineEdit(self.cfg.get("opensubtitles_username", ""))
         g2.addRow("Username:", self.os_user)
@@ -861,8 +896,19 @@ class SettingsDialog(QDialog):
         self.os_key.setPlaceholderText("Built in" if OPENSUBTITLES_APP_KEY else
                                        "Needed: get one free at opensubtitles.com/consumers")
         g2.addRow("API key:", self.os_key)
-        g2.addRow("", _note_label("Signing in raises your daily download limit. The password is stored "
-                                  "encrypted for your Windows account."))
+        self.os_test = QPushButton("Test Sign-In")
+        self.os_test.clicked.connect(self._test_subtitle_account)
+        self.os_status = _note_label("")
+        row = QHBoxLayout()
+        row.addWidget(self.os_test)
+        row.addWidget(self.os_status, 1)
+        g2.addRow("", row)
+        g2.addRow("", _note_label("Signed in, every download counts towards your own account's daily limit, so "
+                                  "automatic subtitles are free, without Pro. A free account is enough. The "
+                                  "password is stored encrypted for your Windows account."))
+        for field in (self.os_user, self.os_pass, self.os_key):
+            field.textChanged.connect(self._update_subs_auto)
+        self._update_subs_auto()
         L.addWidget(grp2)
         L.addStretch()
         return w
@@ -877,8 +923,9 @@ class SettingsDialog(QDialog):
         self.pro_status.setWordWrap(True)
         self.pro_status.setStyleSheet("font-weight:600")
         gl.addWidget(self.pro_status)
-        gl.addWidget(_note_label("Pro pays for what costs money to run:\n• " + "\n• ".join(PRO_FEATURES.values())
-                                 + "\nEverything else is free, forever."))
+        gl.addWidget(_note_label("Pro costs money only because this costs us money:\n• " + "\n• ".join(PRO_FEATURES.values())
+                                 + "\nEverything else is free, forever. With your own free OpenSubtitles account "
+                                 "(Settings → Subtitles), this is free too."))
 
         self.pro_key_box = QWidget()
         kl = QVBoxLayout(self.pro_key_box)
@@ -917,10 +964,8 @@ class SettingsDialog(QDialog):
         self.btn_check.setEnabled(has_key)
         self.btn_deactivate.setEnabled(has_key)
         self.pro_status.setText(self.license.summary())
-        allowed = self.license.can_try()
-        box = getattr(self, "subs_auto", None)                  # the one Pro switch
-        if box is not None:
-            box.setEnabled(allowed)
+        if hasattr(self, "subs_how"):                           # the one Pro switch
+            self._update_subs_auto()
 
     def _license_job(self, work, busy_text):
         """Run a License call on a copy of the settings in the background;
@@ -1174,12 +1219,13 @@ class SettingsDialog(QDialog):
             "first_run": False,
         })
         turned_on = [k for k in self.PRO_SWITCHES if self.cfg.get(k) and not self._initial.get(k)]
-        trial = bool(turned_on) and self.license.start_trial()
+        trial = bool(turned_on) and not own_subtitle_account(self.cfg) and self.license.start_trial()
         cfg_save(self.cfg)
         if trial:
             QMessageBox.information(self, "PathRenamer Pro",
                                     "Your free 14-day Pro trial has started: from now on, missing subtitles are "
-                                    "downloaded after every rename.\n\nEverything else stays free after the trial.")
+                                    "downloaded after every rename.\n\nAfter the trial they stay free with your own "
+                                    "OpenSubtitles account (Settings → Subtitles). Everything else is always free.")
         self.accept()
 
     def _language_names(self):
@@ -4593,9 +4639,9 @@ class MainWindow(QMainWindow):
         return parse_languages(self.cfg.get("subs_languages", "")) or ["eng"]
 
     def _after_rename(self, result, cands, dst, batch_id):
-        """Pro: download missing subtitles, then ask the media server to scan, in the
+        """Download missing subtitles (own account or Pro), then ask the media server to scan, in the
         background. Downloads join the rename's undo step."""
-        subs_on = bool(self.cfg.get("subs_auto")) and self.license.allows("subs_auto")
+        subs_on = automatic_subtitles(self.cfg, self.license)
         plex_on = bool(self.cfg.get("plex_auto_scan"))
         if not result.succeeded or not (subs_on or plex_on):
             return

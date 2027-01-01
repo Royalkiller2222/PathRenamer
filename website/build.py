@@ -200,9 +200,9 @@ def build():
                   release_notes=markdown((ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")))
     values["pro_cta"] = pro_cta(site, root)
     # One sentence about Pro that matches the pricing page: on sale, or early access
-    values["pro_now"] = (f"The automatic Pro features come with a free {site['trial_days']}-day trial."
+    values["pro_now"] = (f"It comes with a free {site['trial_days']}-day trial."
                          if site.get("checkout_url") else
-                         "The automatic Pro features are unlocked during early access.")
+                         "It is unlocked for everyone during early access.")
     values["faq_items"] = faq_html(faq, values)
     values["faq_top"] = faq_html(faq[:4], values)
     layout = (HERE / "templates" / "layout.html").read_text(encoding="utf-8")
