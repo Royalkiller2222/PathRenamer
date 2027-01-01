@@ -8,3 +8,4 @@ dist/
 venv/
 src/build_info.py
 website/_site/
+src/model/*.bin

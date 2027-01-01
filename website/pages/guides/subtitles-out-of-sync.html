@@ -13,7 +13,8 @@
   <ul>
     <li><strong>Always off by the same amount.</strong> The most common one: another intro or a cut-off start. Moving all subtitles by a few seconds fixes it.</li>
     <li><strong>Fine at the start, worse and worse later.</strong> The subtitles were made for another speed, 25 pictures a second instead of 23.976 for example. They have to be stretched, not only moved.</li>
-    <li><strong>Suddenly off in the middle.</strong> Another cut of the film, or adverts in one of them. Look for other subtitles instead.</li>
+    <li><strong>Suddenly off in the middle.</strong> Another cut of the film, or adverts in one of them. Every part needs its own shift.</li>
+    <li><strong>Never fine, wherever you look.</strong> They belong to another film or episode. Get other subtitles.</li>
   </ul>
 
   <h2>Shift them while you watch</h2>
@@ -31,8 +32,8 @@
   <p>PathRenamer does this for free, on your own PC, and the result fits in Plex, Jellyfin, Emby, Kodi and every other player:</p>
   <ol>
     <li><a href="{{ root }}download/">Install PathRenamer</a> and drop the video on its window.</li>
-    <li>Select it and click <strong>▶ Test Subtitles</strong>. The video opens with its subtitles, and PathRenamer listens for where people talk. After a few seconds it says, for example, <em>The subtitles come 7.5 seconds too early.</em></li>
-    <li>Click <strong>Fix It</strong>. All subtitles move together. Wrong speeds are fixed too.</li>
+    <li>Select it and click <strong>▶ Test Subtitles</strong>. The video opens with its subtitles, and PathRenamer listens for where people talk. After a few seconds it says, for example, <em>The subtitles come 7.5 seconds too early.</em> Then it compares the spoken words with the subtitles, which takes about half a minute.</li>
+    <li>Click <strong>Fix It</strong>. All subtitles move together. Wrong speeds are fixed too, and subtitles for another cut are moved part by part.</li>
     <li>Play a few lines, then click <strong>Save New Timing</strong>. Undo brings the old timing back.</li>
   </ol>
   <img class="shot" src="{{ root }}img/app-subtitles-1x.webp" srcset="{{ root }}img/app-subtitles-1x.webp 1040w, {{ root }}img/app-subtitles.webp 2080w"
@@ -41,6 +42,9 @@
   <p class="small">Film: <a href="https://mango.blender.org/">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></p>
   <p>When it isn't sure, it says so and changes nothing. You can then move the subtitles yourself with the buttons, or drag them under the talking. It works with <code>.srt</code>, <code>.ass</code>, <code>.ssa</code>, <code>.vtt</code> and <code>.smi</code> files.</p>
 
+  <h3>How it knows</h3>
+  <p>PathRenamer has <a href="https://github.com/openai/whisper">Whisper</a> built in, OpenAI's free speech recognition. It writes down what is said in about 9 to 28 short pieces of the film and looks for these words in the subtitles. That's how it notices when subtitles belong to another episode. It works best when film and subtitles are in the same language; otherwise only the timing is compared.</p>
+
   <h3>A whole season</h3>
   <p><strong>Tools → Test All Subtitles…</strong> checks every video in the list, or in a folder, and fixes all the ones that are off with one click.</p>
 
@@ -48,7 +52,7 @@
   <p>They can't be moved without rewriting the video. Get a separate subtitle file instead and put it next to the video, named as in <a href="{{ root }}guides/plex-subtitles/">Plex subtitle names</a>. PathRenamer can download one from OpenSubtitles.com and checks right away whether it fits.</p>
 
   <div class="callout">
-    <p><strong>Free, and nothing leaves your PC.</strong> The listening happens on your own computer.</p>
+    <p><strong>Free, and nothing leaves your PC.</strong> Whisper comes with PathRenamer and runs on your own processor. No account, no upload.</p>
     <p><a class="button primary" href="{{ root }}download/">Download PathRenamer for Windows</a></p>
   </div>
 

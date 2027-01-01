@@ -57,6 +57,9 @@ jobs:
             throw "Tag ${{ github.ref_name }} does not match APP_VERSION $v in src/version.py"
           }
 
+      - name: Get Whisper's model
+        run: python src/get_model.py
+
       - name: Run tests
         run: python -m pytest -q
 
@@ -85,35 +88,46 @@ jobs:
             if ($there) { "${name}: built in" } else { "::warning::$name is not set, so this build goes without it (DEVELOPMENT.md says what that means)" }
           }
 
+      # Twice: the installer puts Whisper's model next to PathRenamer.exe; the portable
+      # one has it inside and unpacks it at every start
       - name: Build PathRenamer.exe
         working-directory: src
-        run: >
-          python -m PyInstaller --noconfirm --onefile --windowed --name PathRenamer
-          --icon newicon.ico --add-data "newicon.ico;."
-          --add-data "looks/fonts;looks/fonts" --add-data "looks/img;looks/img"
-          --collect-all guessit --collect-all rebulk --collect-all babelfish
-          --hidden-import rapidfuzz --hidden-import rapidfuzz.fuzz
-          --distpath ../dist main.py
+        shell: pwsh
+        run: |
+          $common = "--noconfirm", "--onefile", "--windowed", "--name", "PathRenamer",
+            "--icon", "newicon.ico", "--add-data", "newicon.ico;.",
+            "--add-data", "looks/fonts;looks/fonts", "--add-data", "looks/img;looks/img",
+            "--collect-all", "guessit", "--collect-all", "rebulk", "--collect-all", "babelfish",
+            "--hidden-import", "rapidfuzz", "--hidden-import", "rapidfuzz.fuzz", "--hidden-import", "_pywhispercpp"
+          python -m PyInstaller @common --distpath ../dist/installed main.py
+          if ($LASTEXITCODE -ne 0) { throw "The build failed" }
+          python -m PyInstaller @common --add-data "model;model" --distpath ../dist main.py
+          if ($LASTEXITCODE -ne 0) { throw "The build failed" }
+          Copy-Item model ../dist/installed/model -Recurse
 
       # Test Subtitles, Check My Library and the styles need these; without them they would only fail when used
       - name: Check the video player and the fonts are in the exe
         shell: pwsh
         run: |
           $parts = (pyi-archive_viewer -l -b dist/PathRenamer.exe | Out-String)
-          foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy", "_sqlite3") {
+          foreach ($part in "ffmpegmediaplugin", "avcodec", "avformat", "QtMultimediaWidgets", "_webrtcvad", "numpy", "_sqlite3",
+                            "_pywhispercpp", "whisper-", "ggml-cpu", "ggml-base-q5_1.bin", "LICENSES.txt") {
             if ($parts -notmatch $part) { throw "$part is missing from PathRenamer.exe" }
           }
           foreach ($file in Get-ChildItem src/looks/fonts, src/looks/img -File) {
             if ($parts -notmatch [regex]::Escape($file.Name)) { throw "$($file.Name) is missing from PathRenamer.exe" }
           }
-          $test = Start-Process dist/PathRenamer.exe -ArgumentList "--self-test" -PassThru
-          $null = $test.Handle        # (without it, ExitCode stays empty)
-          if (-not $test.WaitForExit(90000)) { $test.Kill(); throw "The self-test of PathRenamer.exe did not end" }
-          if ($test.ExitCode -ne 0) {
-            Get-Content "$env:APPDATA/PathRenamer/pathrenamer.log" -Tail 20
-            throw "PathRenamer.exe lacks something it needs"
+          foreach ($exe in "dist/PathRenamer.exe", "dist/installed/PathRenamer.exe") {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $test = Start-Process $exe -ArgumentList "--self-test" -PassThru
+            $null = $test.Handle        # (without it, ExitCode stays empty)
+            if (-not $test.WaitForExit(120000)) { $test.Kill(); throw "The self-test of $exe did not end" }
+            if ($test.ExitCode -ne 0) {
+              Get-Content "$env:APPDATA/PathRenamer/pathrenamer.log" -Tail 20
+              throw "$exe lacks something it needs"
+            }
+            "{0}: {1:N1} MB, self-test {2:N1} s" -f $exe, ((Get-Item $exe).Length / 1MB), $clock.Elapsed.TotalSeconds
           }
-          "{0:N1} MB" -f ((Get-Item dist/PathRenamer.exe).Length / 1MB)
 
       # Qt draws the subtitles into the video with the graphics card's driver, so look at a real screen
       - name: Check that subtitles appear in the picture

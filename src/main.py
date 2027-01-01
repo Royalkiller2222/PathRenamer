@@ -877,6 +877,12 @@ class SettingsDialog(QDialog):
         self.subs_fix.setToolTip("Listens to the video after a download, and moves the subtitles when they clearly\n"
                                  "don't fit. Nothing is changed when it isn't sure.")
         gl.addRow(self.subs_fix)
+        self.subs_words = QCheckBox("Compare the spoken words with the subtitles (Whisper)")
+        self.subs_words.setChecked(bool(self.cfg.get("subs_words", True)))
+        self.subs_words.setToolTip("Finds subtitles that belong to another film or episode, and fixes ones made for\n"
+                                   "another cut. Takes about half a minute per video. Runs on this PC: nothing is\n"
+                                   "sent anywhere.")
+        gl.addRow(self.subs_words)
         gl.addRow("", _note_label("Subtitles made for your exact file are picked first. By hand it's always free: "
                                   "select files in the preview and choose Tools → Download Subtitles."))
         L.addWidget(grp)
@@ -1115,7 +1121,8 @@ class SettingsDialog(QDialog):
             "from AniDB and Anime-Lists, subtitles from OpenSubtitles.com, episode orders from TheTVDB "
             "(metadata provided by TheTVDB, thetvdb.com). With your own key, movie data from TMDB: "
             "this product uses the TMDB API but is not endorsed or certified by TMDB. The fonts of the "
-            "window styles are free fonts under the SIL Open Font License.")
+            "window styles are free fonts under the SIL Open Font License. Spoken words are recognized by "
+            "Whisper (OpenAI) with whisper.cpp, both under the MIT License.")
         credits.setWordWrap(True)
         credits.setStyleSheet(_hint_css("margin-top:8px"))
         gl.addWidget(credits)
@@ -1208,6 +1215,7 @@ class SettingsDialog(QDialog):
             "subs_auto": self.subs_auto.isChecked(),
             "subs_hearing_impaired": self.subs_hi.isChecked(),
             "subs_fix_timing": self.subs_fix.isChecked(),
+            "subs_words": self.subs_words.isChecked(),
             "opensubtitles_api_key": self.os_key.text().strip(),
             "opensubtitles_username": self.os_user.text().strip(),
             "opensubtitles_password": protect(self.os_pass.text()),
@@ -4744,7 +4752,8 @@ class MainWindow(QMainWindow):
         if player is None:
             return []
         dlg = player.TimingDialog(video, self.renamer, find_subtitle_siblings(video), subtitle, self,
-                                  colors=looks.palette_for(self.cfg), volume=self.cfg.get("player_volume", 80))
+                                  colors=looks.palette_for(self.cfg), volume=self.cfg.get("player_volume", 80),
+                                  words=self.cfg.get("subs_words", True))
         self._quietly(dlg.exec)
         dlg.deleteLater()
         if dlg.volume.value() != self.cfg.get("player_volume", 80):
@@ -4775,7 +4784,7 @@ class MainWindow(QMainWindow):
             return
         dlg = player.TestAllDialog(videos, self.renamer, find_subtitle_siblings,
                                    self._checkup if self._checkup is not None and self._checkup.isActiveWindow() else self,
-                                   looks.palette_for(self.cfg), self._open_player)
+                                   looks.palette_for(self.cfg), self._open_player, self.cfg.get("subs_words", True))
         self._quietly(dlg.exec)
         dlg.deleteLater()
         self._update_undo_buttons()
@@ -4844,25 +4853,37 @@ class MainWindow(QMainWindow):
         if not todo:
             return
         todo = self._stop_checker() + todo
-        fixed = []
+        fixed, strange = [], []
 
-        def tested(video, subtitle, timing, problem):
+        def tested(video, subtitle, timing, problem, words=None):
+            if words is not None and words.verdict == "wrong":
+                log.info(f"{subtitle.path.name}: other words are spoken in {video.name}")
+                strange.append(subtitle.path)
+                return
             if timing is None or not timing.sure or timing.fits(subtitle.cues) or not subtitle.path.exists():
                 return
             try:
-                write_atomic(subtitle.path, subtitle.retimed(timing.shift, timing.speed))
+                write_atomic(subtitle.path, subtitle.retimed(timing.shift, timing.speed, timing.parts))
             except OSError as e:
                 log.warning(f"{subtitle.path.name} couldn't be given its new timing: {e}")
                 return
-            log.info(f"{subtitle.path.name}: moved {player.moved(timing.shift)} to fit its video")
+            log.info(f"{subtitle.path.name}: moved {player.moved(timing.shift)} to fit its video"
+                     + (f", in {len(timing.parts)} parts" if timing.parts else ""))
             fixed.append(subtitle.path)
 
         def finished():
             self._stop_checker()
+            said = []
+            if strange:
+                said.append(f"{strange[0].name} belongs to another film or episode: look for other subtitles."
+                            if len(strange) == 1 else
+                            f"{len(strange)} downloaded subtitles belong to other films or episodes.")
             if fixed:
-                self.status.showMessage(f"{fixed[0].name} didn't fit its video and was moved." if len(fixed) == 1 else
-                                        f"{len(fixed)} downloaded subtitles didn't fit their videos and were moved.")
-        self._checker = player.SubtitleChecker(todo, self)
+                said.append(f"{fixed[0].name} didn't fit its video and was moved." if len(fixed) == 1 else
+                            f"{len(fixed)} downloaded subtitles didn't fit their videos and were moved.")
+            if said:
+                self.status.showMessage("  ".join(said))
+        self._checker = player.SubtitleChecker(todo, self, self.cfg.get("subs_words", True))
         self._checker.tested.connect(tested)
         self._checker.finished.connect(finished)
         self._checker.start()
@@ -5210,6 +5231,12 @@ def self_test():
     try:
         import checkup, library, player                     # noqa: F401
         import numpy, sqlite3, webrtcvad                    # noqa: F401
+        import transcribe
+        # (run from source, the model may not be there: get_model.py)
+        if transcribe.processor_can() and (getattr(sys, "frozen", False) or transcribe.model_path()):
+            whisper = transcribe.Transcriber()
+            whisper.words(numpy.zeros(5 * transcribe.RATE, numpy.float32))
+            whisper.close()
         return 0
     except Exception as e:
         log.critical(f"Something is missing in this copy: {e!r}")

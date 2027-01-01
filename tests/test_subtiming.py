@@ -181,3 +181,23 @@ def test_does_the_file_fit_as_it_is():
     subs = [Cue(10, 12, "a"), Cue(5400, 5402, "b")]
     assert Timing(0.2, 1.0, 9).fits(subs) and not Timing(0.3, 1.0, 9).fits(subs)
     assert not Timing(0.0, FILM / 24, 9).fits(subs)                          # 5 seconds off at the end
+
+
+def test_the_exact_shift_close_to_a_known_one():
+    from subtiming import exact
+    cues, speech = [Cue(a, b, "x") for a, b in talk(3)], heard(talk(3))
+    early = [Cue(c.start - 20, c.end - 20, c.text) for c in cues if c.start > 20]
+    for guess in (19.0, 20.0, 21.6):
+        assert exact(speech, early, guess) == pytest.approx(20, abs=.15)
+    assert exact(speech, early[:3], 20.4) == 20.4               # too few lines: the guess stays
+
+
+def test_parts_move_by_themselves(tmp_path):
+    f = tmp_path / "a.srt"
+    f.write_text("1\n00:00:01,000 --> 00:00:02,000\nA\n\n2\n00:00:09,500 --> 00:00:10,500\nB\n\n3\n00:00:20,000 --> 00:00:21,000\nC\n")
+    timing = Timing(0.0, 1.0, 3.0, ((-1e9, 0.5), (10.0, -3.0)))
+    new = SubtitleFile(f).moved_by(timing)
+    # a line moves as a whole, also when the next part begins while it is shown
+    assert [(c.start, c.end) for c in new.cues] == [(1.5, 2.5), (10.0, 11.0), (17.0, 18.0)]
+    assert not timing.fits(SubtitleFile(f).cues) and f.read_text().startswith("1\n00:00:01,000")
+

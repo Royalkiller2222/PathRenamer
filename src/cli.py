@@ -59,7 +59,7 @@ CHOICES = {"media_server": ("plex", "jellyfin", "emby", "kodi"), "rename_action"
 WINDOW_KEYS = {"theme", "layout", "panel_mode", "density", "show_details", "animations", "files_ratio",
                "first_run", "show_media_info", "confirm_rename", "tray_on_close", "start_with_windows",
                "update_checked_at", "update_available", "update_skip_version", "last_source_folder",
-               "presets", "plex_client_id", "style", "player_volume", "subs_fix_timing", "checkup_subtitles",
+               "presets", "plex_client_id", "style", "player_volume", "subs_fix_timing", "subs_words", "checkup_subtitles",
                "checkup_whole_seasons"}
 DAY = 86400
 

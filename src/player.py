@@ -5,6 +5,7 @@ Uses Qt's own video player, which comes with everything needed to play and
 read the usual formats. The timing itself is worked out in subtiming.py.
 """
 import bisect
+import logging
 import re
 from pathlib import Path
 
@@ -20,8 +21,10 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QF
 
 from mediainfo import read_media_info
 from subtiming import (ENOUGH, FILM, FITS, PAL, RATE, SOUND_RATE, SPEEDS, TIMED_EXT, SpeechFinder, SubtitleFile,
-                       TimingError, early_timing, find_timing)
+                       Timing, TimingError, early_timing, find_timing)
 from ui import BackgroundJobs, WrapDelegate
+
+log = logging.getLogger("PathRenamer")
 
 SPEED_NAMES = {
     1.0: "Normal",
@@ -73,6 +76,9 @@ def moved(shift):
 
 def what_is_off(timing, cues):
     """One sentence for subtitles that don't fit."""
+    if timing.parts:
+        return (f"These subtitles were made for another cut of this video: they come in {len(timing.parts)} parts "
+                "that are off by different amounts.")
     if timing.speed == 1.0:
         return f"The subtitles come {amount(timing.shift)} too {'early' if timing.shift > 0 else 'late'}."
     first, last = timing.off_at(cues[0].start), timing.off_at(cues[-1].start)
@@ -88,9 +94,11 @@ class SoundReader(QThread):
     heard = pyqtSignal(object, bytes)    # the next piece of SpeechFinder.speech
     done = pyqtSignal(object, str)       # everything was read, or an error
 
-    def __init__(self, path, parent=None):
+    def __init__(self, path, parent=None, keep=False):
+        """keep: the sound itself is needed afterwards (see WordCheck): then it is in `sound`."""
         super().__init__(parent)
-        self.path = Path(path)
+        self.path, self.keep = Path(path), keep
+        self.sound = None                # transcribe.Sound, once everything was read
 
     def run(self):
         try:
@@ -99,6 +107,13 @@ class SoundReader(QThread):
             self.done.emit(self, "This copy of PathRenamer can't listen to videos (webrtcvad is missing).")
             return
         problem = []
+        sound = None
+        if self.keep:
+            from transcribe import Sound
+            try:
+                sound = Sound()
+            except OSError as e:                                 # no room: then only the rhythm is compared
+                log.warning(f"The sound can't be kept: {e}")
         decoder = QAudioDecoder()
         # Not a lower rate: Qt then gets stuck on TrueHD sound
         want = QAudioFormat()
@@ -115,13 +130,21 @@ class SoundReader(QThread):
                 self.heard.emit(self, piece)
 
         def read():
+            nonlocal sound
             try:
                 while decoder.bufferAvailable():
                     if self.isInterruptionRequested():
                         self.exit()
                         return
                     piece = decoder.read()
-                    finder.feed(piece.constData().asstring(piece.byteCount()))
+                    data = piece.constData().asstring(piece.byteCount())
+                    finder.feed(data)
+                    if sound is not None:
+                        try:
+                            sound.feed(data)
+                        except OSError as e:
+                            log.warning(f"The sound can't be kept: {e}")
+                            sound = None
                 tell(10 * RATE)
             except Exception as e:                               # (would stay silent in a thread)
                 problem.append(str(e) or type(e).__name__)
@@ -147,6 +170,7 @@ class SoundReader(QThread):
         if self.isInterruptionRequested():
             return
         tell()
+        self.sound = sound
         self.done.emit(self, "" if finder.speech else "No sound could be read from this video"
                        + (f" ({problem[0]})." if problem else "."))
 
@@ -155,15 +179,52 @@ class SoundReader(QThread):
         self.wait()
 
 
+def language_of(video, subtitle):
+    """The language in a subtitle's name as Whisper writes it ("en"), or "" when the name doesn't say."""
+    from opensubs import to_opensubtitles
+    from scanner import detect_subtitle_language
+    named = re.sub(r"(?i)^" + re.escape(Path(video).stem), "", Path(subtitle).stem)
+    if not re.search(r"[^\W\d_]{2}", named):
+        return ""                            # nothing after the video's name
+    code = detect_subtitle_language(Path(subtitle), Path(video).stem)[0]
+    return ((to_opensubtitles(code) or [""])[0] if code else "")[:2].lower()
+
+
+def compare_words(video, subtitles, sound, speech, tell=lambda pieces: None, stop=lambda: False, memory=None):
+    """{subtitle's path: spoken.Opinion} for SubtitleFiles of one video. Takes some 20 seconds each: not for
+    the window's thread. Raises spoken.Stopped once stop() says so. memory: a dictionary that is given again
+    for the same video, so nothing has to be heard twice."""
+    from spoken import Film
+    from transcribe import Transcriber
+    whisper = Transcriber()
+    try:
+        film = Film(whisper, sound, speech, memory)
+        return {s.path: film.compare(s.cues, language_of(video, s.path), tell, stop) for s in subtitles}
+    finally:
+        whisper.close()
+
+
+def can_compare_words():
+    try:
+        import transcribe
+        return transcribe.available()
+    except ImportError:
+        return False
+
+
 class SubtitleChecker(QObject):
     """Tests the subtitles of many videos, one video after the other."""
     listening = pyqtSignal(object, int)              # a video, and how much of it was heard (percent, -1: unknown)
-    tested = pyqtSignal(object, object, object, str)      # a video, its SubtitleFile (or path), the Timing, a problem
+    comparing = pyqtSignal(object)                   # a video: now its words are compared
+    # a video, its SubtitleFile (or path), the Timing, a problem, and what the words say (spoken.Opinion or None)
+    tested = pyqtSignal(object, object, object, str, object)
     finished = pyqtSignal()
 
-    def __init__(self, todo, parent=None):
-        """todo: [(video, [subtitle files])]"""
+    def __init__(self, todo, parent=None, words=True):
+        """todo: [(video, [subtitle files])]; words: also compare what is said (Whisper)"""
         super().__init__(parent)
+        self.words = words and can_compare_words()
+        self._stopped = [False]                      # (a list: the background thread looks at it)
         self.todo = [(Path(v), [Path(s) for s in subs]) for v, subs in todo if subs]
         self.jobs = BackgroundJobs(self)
         self._reader = None
@@ -177,7 +238,7 @@ class SubtitleChecker(QObject):
         video = self.todo[0][0]
         self._speech = bytearray()
         self._length = (getattr(read_media_info(video), "minutes", 0) or 0) * 60
-        self._reader = SoundReader(video, self)
+        self._reader = SoundReader(video, self, keep=True) if self.words else SoundReader(video, self)
         self._reader.heard.connect(self._hear)
         self._reader.done.connect(self._heard)
         self._reader.start()
@@ -185,6 +246,7 @@ class SubtitleChecker(QObject):
 
     def stop(self):
         self.todo = []
+        self._stopped[0] = True
         reader, self._reader = self._reader, None
         if reader is not None:
             reader.stop()
@@ -201,23 +263,35 @@ class SubtitleChecker(QObject):
         self._reader = None
         reader.wait()
         video, subtitles = self.todo[0]
-        speech = bytes(self._speech)
+        speech, sound, stopped = bytes(self._speech), getattr(reader, "sound", None), self._stopped
 
         def work():
             answers = []
             for path in subtitles:
                 try:
                     subtitle = SubtitleFile(path)
-                    answers.append((subtitle, None if problem else find_timing(speech, subtitle.cues), problem))
+                    answers.append([subtitle, None if problem else find_timing(speech, subtitle.cues), problem, None])
                 except (OSError, TimingError) as e:
-                    answers.append((path, None, str(e)))
+                    answers.append([path, None, str(e), None])
+            readable = [a for a in answers if isinstance(a[0], SubtitleFile)]
+            if sound is not None and not problem and readable:
+                try:
+                    said = compare_words(video, [a[0] for a in readable], sound, speech, stop=lambda: stopped[0])
+                    for a in readable:
+                        a[3] = said[a[0].path]
+                except Exception as e:               # the rhythm alone is an answer, too
+                    log.warning(f"The words of {video.name} couldn't be compared: {e!r}")
             return answers
+        if sound is not None and not problem:
+            self.comparing.emit(video)
 
         def done(answers, error):
             if not self.todo or self.todo[0][0] != video:
                 return                               # stopped meanwhile
-            for subtitle, timing, wrong in answers or [(s, None, str(error)) for s in subtitles]:
-                self.tested.emit(video, subtitle, timing, wrong)
+            for subtitle, timing, wrong, words in answers or [(s, None, str(error), None) for s in subtitles]:
+                if words is not None and words.timing is not None:
+                    timing = words.timing            # the words tell it for sure
+                self.tested.emit(video, subtitle, timing, wrong, words)
             self.todo.pop(0)
             self.start()
         self.jobs.run(work, done)
@@ -411,10 +485,12 @@ class TalkStrip(QWidget):
 class TimingDialog(QDialog):
     TITLE = "Test Subtitles"
 
-    def __init__(self, video, renamer, subtitles, first=None, parent=None, colors=None, volume=80, listen=True):
+    def __init__(self, video, renamer, subtitles, first=None, parent=None, colors=None, volume=80, listen=True,
+                 words=True):
         """subtitles: the video's subtitle files; first: the one to start with.
-        listen=False: don't check the timing before being asked to."""
+        listen=False: don't check the timing before being asked to. words: compare what is said, too (Whisper)."""
         super().__init__(parent)
+        self.compares_words = words and can_compare_words()
         self.video, self.renamer, self.listen = Path(video), renamer, listen
         if colors is None:
             from themes import THEMES
@@ -429,6 +505,12 @@ class TimingDialog(QDialog):
         self._speech = bytearray()           # where people talk in this video, as far as it was heard
         self._heard_all = False
         self._problem = ""                   # why the subtitle can't be read, or the video not be heard
+        self._sound = None                   # all of its sound, for Whisper (None again once the window is closed)
+        self._memory = {}                    # what Whisper heard in it
+        self._words = None                   # what the words say about this subtitle (spoken.Opinion)
+        self._comparing = None               # [False] while they are compared; [True] stops it
+        self._pieces = 0
+        self._recut = False                  # the lines were moved in parts
         self._answer = None                  # the Timing that fits, once it is known
         self._judged = False                 # nothing more to find out about this subtitle
         self._judging = False
@@ -460,6 +542,9 @@ class TimingDialog(QDialog):
         self._ticks = QTimer(self)           # subtitles follow the video more closely than positionChanged
         self._ticks.setInterval(40)
         self._ticks.timeout.connect(self._show_line)
+        self._watch = QTimer(self)           # shows how far Whisper is
+        self._watch.setInterval(500)
+        self._watch.timeout.connect(self._tell)
         self._flash_timer = QTimer(self)
         self._flash_timer.setSingleShot(True)
         self._flash_timer.timeout.connect(lambda: self._tell_in_picture(""))
@@ -650,6 +735,8 @@ class TimingDialog(QDialog):
     def _load(self, chosen):
         """Use a subtitle file (Path), a subtitle inside the video (its number) or none."""
         self.subtitle, self.track, self._problem = None, None, ""
+        self._stop_comparing()
+        self._words, self._recut = None, False
         self._answer, self._judged, self._fixed, self._news = None, False, None, ""
         self._tried_at = 0
         if isinstance(chosen, int):
@@ -659,14 +746,17 @@ class TimingDialog(QDialog):
                 self.subtitle = SubtitleFile(chosen)
             except (OSError, TimingError) as e:
                 self._problem = str(e)
-        cues = self.subtitle.cues if self.subtitle else []
-        self._starts = [c.start for c in cues]
-        self.strip.cues, self.strip.starts = cues, self._starts
-        self.strip.setVisible(bool(cues) and not self.isFullScreen())
+        self._use_lines()
         if self._started and self.player.activeSubtitleTrack() != (-1 if self.track is None else self.track):
             self.player.setActiveSubtitleTrack(-1 if self.track is None else self.track)
         self._set(0.0, 1.0)
         self._judge()
+
+    def _use_lines(self):
+        cues = self.subtitle.cues if self.subtitle else []
+        self._starts = [c.start for c in cues]
+        self.strip.cues, self.strip.starts = cues, self._starts
+        self.strip.setVisible(bool(cues) and not self.isFullScreen())
 
     def _show_tracks(self):
         """Subtitles inside the video can be watched too, and its sound tracks chosen."""
@@ -695,7 +785,7 @@ class TimingDialog(QDialog):
 
     # ── timing ───────────────────────────────────────────────────────
     def _changed(self):
-        return self.subtitle is not None and (abs(self.shift) >= 0.005 or self.speed != 1.0)
+        return self.subtitle is not None and (abs(self.shift) >= 0.005 or self.speed != 1.0 or self._recut)
 
     def _set(self, shift, speed):
         """Use this timing, and show it everywhere."""
@@ -720,6 +810,10 @@ class TimingDialog(QDialog):
             self._tell_in_picture(f"Subtitles {moved(self.shift)}")
 
     def _reset(self):
+        if self._recut:
+            words = self._words
+            self._load(self.subtitle.path)
+            self._words, self._answer = words, words.timing
         self._news = "Back to the timing in the file."
         self._set(0.0, 1.0)
 
@@ -728,7 +822,8 @@ class TimingDialog(QDialog):
         """Read the video's sound; the answer often comes before the end."""
         self._speech = self.strip.speech = bytearray()
         self._heard_all, self._tried_at, self._judged = False, 0, False
-        self._reader = SoundReader(self.video, self)
+        self._reader = SoundReader(self.video, self, keep=True) if self.compares_words else \
+            SoundReader(self.video, self)
         self._reader.heard.connect(self._hear)
         self._reader.done.connect(self._heard)
         self._reader.start()
@@ -761,6 +856,7 @@ class TimingDialog(QDialog):
     def _heard(self, reader, problem):
         if reader is not self._reader:
             return
+        self._sound = getattr(reader, "sound", None)
         self._stop_listening()
         self._heard_all = not problem
         if problem and not self._problem:
@@ -784,26 +880,74 @@ class TimingDialog(QDialog):
             if timing is not None or whole:
                 same_as_fixed = self._fixed is not None and (self.shift, self.speed) == (self._fixed.shift,
                                                                                           self._fixed.speed)
-                self._answer, self._judged = timing, whole
+                known = self._words.timing if self._words is not None else None
+                self._answer, self._judged = known or timing, whole      # (the words know better)
                 if same_as_fixed and timing is not None and timing.sure and timing != self._fixed:
                     self._fix()                  # the rest of the video tells it more exactly
+                if whole:
+                    self._compare()
             self._tell()
         self.jobs.run(lambda: (find_timing if whole else early_timing)(speech, subtitle.cues), done)
 
+    def _compare(self):
+        """The rhythm is known; now Whisper listens to what is said, in a few places."""
+        if self._sound is None or self.subtitle is None or self._comparing or self._words is not None:
+            return
+        subtitle, sound, speech = self.subtitle, self._sound, bytes(self._speech)
+        stopped, self._pieces = [False], 0
+        self._comparing = stopped
+
+        def tell(pieces):                        # (in the background; the window only looks at the number)
+            if not stopped[0]:
+                self._pieces = pieces
+
+        def done(answers, error):
+            if stopped[0]:
+                return
+            self._comparing = None
+            self._watch.stop()
+            if error is not None:
+                log.warning(f"The words couldn't be compared: {error!r}")
+            else:
+                self._words = answers[subtitle.path]
+                if self._words.timing is not None and not self._changed():
+                    self._answer = self._words.timing
+                elif self._words.timing is not None and self._fixed is not None:
+                    self._answer = self._words.timing
+                    if not self._is_answer():
+                        self._news = ""
+            self._tell()
+        self._watch.start()
+        self.jobs.run(lambda: compare_words(self.video, [subtitle], sound, speech, tell, lambda: stopped[0],
+                                            self._memory), done)
+
+    def _stop_comparing(self):
+        if self._comparing:
+            self._comparing[0] = True
+        self._comparing = None
+        self._watch.stop()
+
     def _fix(self):
-        if self._answer is not None:
+        if self._answer is not None and self._answer.parts:
+            self.subtitle, self._recut = self.subtitle.moved_by(self._answer), True
+            self._fixed = self._answer = Timing(0.0, 1.0, self._answer.clear)
+            self._use_lines()
+            self._set(0.0, 1.0)
+        elif self._answer is not None:
             self._fixed = self._answer
             self._set(self._answer.shift, self._answer.speed)
 
     def _is_answer(self):
         """Is the timing used now the one that fits?"""
         a, cues = self._answer, self.subtitle.cues
-        return all(abs((a.speed - self.speed) * c.start + a.shift - self.shift) < FITS for c in (cues[0], cues[-1]))
+        return not a.parts and all(abs((a.speed - self.speed) * c.start + a.shift - self.shift) < FITS for c in (cues[0], cues[-1]))
 
     def _tell(self):
         """The line at the top: whether they fit, and what to do next."""
-        reading, answer = self._reader is not None, self._answer
+        reading, answer, words = self._reader is not None, self._answer, self._words
         sure = answer is not None and answer.sure
+        said = words.verdict if words is not None else ""
+        alike = ": the same words are spoken." if said in ("fits", "parts") else "."
         mood, fix, check = "", False, False
         if self.track is not None:
             text = ("These subtitles are inside the video. You can watch them here, but only subtitle files next to "
@@ -811,7 +955,8 @@ class TimingDialog(QDialog):
         elif self.subtitle is None:
             text = self._problem or "No subtitle was found with this video. Click Choose Another… to pick one."
         elif self._changed():
-            text = f"All subtitles moved {moved(self.shift)}" if abs(self.shift) >= 0.005 else "Changed"
+            text = f"All subtitles moved {moved(self.shift)}" if abs(self.shift) >= 0.005 else \
+                "The parts were moved one by one" if self._recut else "Changed"
             if self.speed != 1.0:
                 text += f", running {'slower' if self.speed > 1 else 'faster'}"
             if sure and self._is_answer():
@@ -819,8 +964,11 @@ class TimingDialog(QDialog):
             else:
                 mood, fix = "low", sure
                 text += ". Play a few lines to check, then save."
+        elif said == "wrong":
+            mood, text = "error", ("These subtitles belong to something else: other words are spoken in this video. Look "
+                                   "for other subtitles, or play a few lines yourself.")
         elif sure and answer.fits(self.subtitle.cues):
-            mood, text = "ok", "The subtitles fit this video."
+            mood, text = "ok", "The subtitles fit this video" + alike
         elif sure:
             mood, fix, text = "low", True, what_is_off(answer, self.subtitle.cues)
         elif reading:
@@ -829,6 +977,8 @@ class TimingDialog(QDialog):
                 text += f" {min(99, len(self._speech) * 100000 // RATE // self.player.duration())}%"
         elif self._judging:
             text = "Checking whether the subtitles fit…"
+        elif self._comparing:
+            text = "Comparing what is said with the subtitles…"
         elif self._heard_all and answer is None:
             text = "There is too little talking to check the timing by itself. Play a few lines yourself."
         elif self._heard_all:
@@ -836,6 +986,8 @@ class TimingDialog(QDialog):
                                  "video, or to another video. Play a few lines yourself.")
         else:
             check, text = True, self._problem or "Play a few lines to see whether the subtitles fit."
+        if self._comparing and not reading and sure and not self._changed():
+            text += "  Comparing the words, too…"
         c = self.colors
         back, fore, edge = (c[f"row_{mood}_bg"], c[f"row_{mood}_fg"], c[f"row_{mood}_fg"]) if mood else \
             (c["surface"], c["text"], c["border"])
@@ -847,9 +999,13 @@ class TimingDialog(QDialog):
         self.btn_check.setText("Stop" if reading else "Check the Timing")
         self.btn_check.setVisible(check)
         self.btn_fix.setVisible(fix)
-        self.progress.setVisible(reading)
-        self.progress.setRange(0, max(0, self.player.duration() // 1000))
-        self.progress.setValue(len(self._speech) // RATE)
+        self.progress.setVisible(reading or bool(self._comparing))
+        if self._comparing and not reading:
+            self.progress.setRange(0, 12)            # (usually 9 to 12 pieces)
+            self.progress.setValue(min(11, self._pieces))
+        else:
+            self.progress.setRange(0, max(0, self.player.duration() // 1000))
+            self.progress.setValue(len(self._speech) // RATE)
         have = self.subtitle is not None
         for w in (self.btn_before, self.btn_next, self.exact, self.speeds, *self.nudges):
             w.setEnabled(have)
@@ -967,6 +1123,8 @@ class TimingDialog(QDialog):
         if not self._may_leave():
             return
         self._stop_listening()
+        self._stop_comparing()
+        self._sound = None
         self._ticks.stop()
         self.player.stop()
         self.player.setSource(QUrl())        # let go of the file: Windows can't rename an open one
@@ -992,7 +1150,7 @@ class TestAllDialog(QDialog):
     TITLE = "Test All Subtitles"
     __test__ = False                         # (not a test, for pytest)
 
-    def __init__(self, videos, renamer, subtitles_of, parent=None, colors=None, open_one=None):
+    def __init__(self, videos, renamer, subtitles_of, parent=None, colors=None, open_one=None, words=True):
         """subtitles_of: a video -> its subtitle files. open_one(video, subtitle): the window for one video;
         gives back the subtitles that got a new timing there."""
         super().__init__(parent)
@@ -1054,8 +1212,9 @@ class TestAllDialog(QDialog):
                                         "No subtitles")):
                 self.table.setItem(i, col, QTableWidgetItem(text))
         self.progress.setRange(0, max(1, self.total * 100))
-        self.checker = SubtitleChecker(todo, self)
+        self.checker = SubtitleChecker(todo, self, words)
         self.checker.listening.connect(self._listening)
+        self.checker.comparing.connect(self._comparing)
         self.checker.tested.connect(self._tested)
         self.checker.finished.connect(self._update)
         self._update()
@@ -1074,17 +1233,25 @@ class TestAllDialog(QDialog):
         self.progress.setValue((self.total - len(self.checker.todo)) * 100 + max(0, percent))
         self._update()
 
-    def _tested(self, video, subtitle, timing, problem):
+    def _comparing(self, video):
+        for i, (v, subtitle, found, *_rest) in enumerate(self.rows):
+            if v == video and subtitle and not found:
+                self._say(i, "Comparing the words…")
+
+    def _tested(self, video, subtitle, timing, problem, words=None):
         path = getattr(subtitle, "path", subtitle)
         i = next(i for i, r in enumerate(self.rows) if r[0] == video and r[1] == path)
         if problem:
             found, text, mood = "problem", problem, "error"
+        elif words is not None and words.verdict == "wrong":
+            found, text, mood = "wrong", "Belongs to something else: other words are spoken", "error"
         elif timing is None:
             found, text, mood = "unsure", "Too little talking to tell", ""
         elif not timing.sure:
             found, text, mood = "unsure", "Can't tell. They may belong to another version or another video.", "low"
         elif timing.fits(subtitle.cues):
-            found, text, mood = "fits", "Fits", "ok"
+            found, text, mood = "fits", "Fits" + (", and the words match" if words is not None and
+                                                  words.verdict == "fits" else ""), "ok"
         else:
             found, text, mood = "off", what_is_off(timing, subtitle.cues), "low"
         self.rows[i][2:] = [found, timing, subtitle]
@@ -1096,6 +1263,7 @@ class TestAllDialog(QDialog):
             return sum(1 for r in self.rows if r[2] in what)
         left, off = len(self.checker.todo), count("off")
         parts = [f"{n} {text}" for n, text in ((count("fits"), "fit"), (off, "don't fit"), (count("fixed"), "fixed"),
+                                               (count("wrong"), "for something else"),
                                                (count("unsure", "problem"), "to watch yourself"),
                                                (count("none"), "without subtitles")) if n]
         self.note.setText((f"Testing video {self.total - left + 1} of {self.total}.  " if left else
@@ -1109,14 +1277,15 @@ class TestAllDialog(QDialog):
     def _fix(self):
         """All the ones that are off, in one undo step."""
         rows = [r for r in self.rows if r[2] == "off"]
-        failed = dict(self.renamer.save_subtitles([(r[1], r[4].retimed(r[3].shift, r[3].speed)) for r in rows]))
+        failed = dict(self.renamer.save_subtitles([(r[1], r[4].retimed(r[3].shift, r[3].speed, r[3].parts)) for r in rows]))
         for i, r in enumerate(self.rows):
             if r[2] == "off":
                 if r[1] in failed:
                     self._say(i, f"Couldn't be saved: {failed[r[1]]}", "error")
                     r[2] = "problem"
                 else:
-                    self._say(i, f"Fixed: moved {moved(r[3].shift)}"
+                    self._say(i, (f"Fixed: {len(r[3].parts)} parts moved" if r[3].parts else
+                                  f"Fixed: moved {moved(r[3].shift)}")
                               + ("" if r[3].speed == 1.0 else ", with another speed"), "ok")
                     r[2] = "fixed"
         self._update()

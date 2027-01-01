@@ -1,15 +1,15 @@
-With PathRenamer 1.12.0, the whole app can be free.
+PathRenamer 1.13.0 understands what is said in your videos, and compares it with the subtitles.
 
-**Automatic subtitles with your own account**
+**Whisper is built in**
 
-Until now, downloading missing subtitles after every rename was part of Pro, because OpenSubtitles charges us for those downloads. Now you can use your own OpenSubtitles account instead, and it costs nothing:
+Until now, PathRenamer heard *when* people talk. Now Whisper, OpenAI's free speech recognition, also tells it *what* they say. **Test Subtitles**, **Test All Subtitles** and the check after downloads use it by themselves:
 
-1. Create a free account at [OpenSubtitles.com](https://www.opensubtitles.com/en/users/sign_up).
-2. Type its username and password under **Settings → Subtitles**. **Test Sign-In** shows how many downloads a day your account allows.
-3. Turn on **Download missing subtitles after renaming**.
+- **Subtitles of another film or episode** are recognized: *other words are spoken in this video*.
+- **Subtitles for another cut** are fixed part by part, with one click.
+- **Everything else** is fixed as before, and more often for sure.
 
-Pro stays for people who don't want an account. It costs money only because those downloads cost us money. Everything else in PathRenamer is free, as before.
+When it isn't sure, it says so and changes nothing.
 
-In Docker: `pathrenamer config set opensubtitles_username YOUR_NAME`, then the same with `opensubtitles_password`, then `pathrenamer config set subs_auto true`.
+It runs on your own PC, takes about half a minute per video, and sends nothing anywhere. No account and no second download: Whisper is part of PathRenamer, so the download grows from 74 to about 130 MB. On PCs from before about 2013 only the timing is checked, as before. Settings → Subtitles turns it off.
 
-Install with **PathRenamer-Setup-1.12.0.exe**, or click **Update to 1.12.0** in PathRenamer. It keeps your settings. Docker: `docker compose pull && docker compose up -d`.
+It's free. Install with **PathRenamer-Setup-1.13.0.exe**, or click **Update to 1.13.0** in PathRenamer. It keeps your settings. The Docker version doesn't have the subtitle check.

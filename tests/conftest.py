@@ -46,6 +46,24 @@ def no_saved_choices(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "CHOICES_FILE", tmp_path / "choices.json")
 
 
+@pytest.fixture(autouse=True)
+def no_whisper(request, monkeypatch):
+    """Tests don't depend on whether its model is there (test_transcribe.py uses the real one)."""
+    if "real_whisper" not in request.fixturenames:
+        import transcribe
+        monkeypatch.setattr(transcribe, "available", lambda: False)
+
+
+@pytest.fixture
+def real_whisper():
+    import transcribe
+    if not transcribe.available():
+        pytest.skip("Whisper's model isn't here (python src/get_model.py)")
+    whisper = transcribe.Transcriber()
+    yield whisper
+    whisper.close()
+
+
 def ended_trial():
     """Config values for a Pro trial that ended long ago, sealed like the app does."""
     import licensing
