@@ -9,6 +9,7 @@ slide one along the other until they overlap best. Subtitles made for a video
 that ran faster or slower (25 instead of 23.976 pictures a second) are tried
 at those speeds too.
 """
+import bisect
 import os
 import re
 import tempfile
@@ -98,13 +99,14 @@ class SubtitleFile:
     """A subtitle whose times can be moved. Only the times are ever rewritten:
     text, styles, encoding and line endings stay byte for byte the same."""
 
-    def __init__(self, path):
+    def __init__(self, path, data=None):
+        """data: what would be in the file (see moved_by), instead of what is."""
         self.path = Path(path)
         self.kind = self.path.suffix.lower()
         if self.kind not in TIMED_EXT:
             raise TimingError(f"The timing of {self.kind or 'these'} subtitles can't be changed. "
                               f"It works for {', '.join(sorted(TIMED_EXT))}.")
-        self.data = self.path.read_bytes()
+        self.data = self.path.read_bytes() if data is None else data
         # Latin-1 turns any bytes into text and back without changing one of
         # them, and times are plain digits in all encodings except UTF-16
         self._codec = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}.get(self.data[:2], "latin-1")
@@ -170,31 +172,44 @@ class SubtitleFile:
                     body = ""
                 yield Cue(_seconds(*a), _seconds(*b), _plain(body), _spoken(_plain(body)))
 
-    def retimed(self, shift=0.0, speed=1.0) -> bytes:
-        """The file with every time `t` moved to t × speed + shift seconds."""
-        def at(*clock):
-            return _seconds(*clock) * speed + shift
+    def moved_by(self, timing):
+        """This subtitle as it is with that Timing; nothing is written."""
+        return SubtitleFile(self.path, self.retimed(timing.shift, timing.speed, timing.parts))
+
+    def retimed(self, shift=0.0, speed=1.0, parts=()) -> bytes:
+        """The file with every time `t` moved to t × speed + shift seconds. parts: see Timing.parts."""
+        timing = Timing(shift, speed, 0.0, tuple(parts))
+        # A line moves as a whole: both its times with the part it starts in
+        begun = [0.0]
+
+        def at(*clock, start=True):
+            t = _seconds(*clock)
+            if start:
+                begun[0] = t
+            return t * speed + timing.shift_at(begun[0])
 
         if self.kind in (".ass", ".ssa"):
             def move(m):
                 g = m.groups()
                 return (f"{g[0]}{_ass_clock(at(*g[2:5], g[6]), g[5])}{g[7]}"
-                        f"{_ass_clock(at(*g[8:11], g[12]), g[11])}")
+                        f"{_ass_clock(at(*g[8:11], g[12], start=False), g[11])}")
             text = _ASS.sub(move, self._raw)
         elif self.kind == ".smi":
-            text = _SMI.sub(lambda m: f"{m.group(1)}{max(0, round(int(m.group(2)) * speed + shift * 1000))}",
-                            self._raw)
+            def move(m):
+                t = int(m.group(2)) / 1000
+                return f"{m.group(1)}{max(0, round((t * speed + timing.shift_at(t)) * 1000))}"
+            text = _SMI.sub(move, self._raw)
         elif self.kind == ".vtt":
             def move(m):
                 g = m.groups()
-                return f"{g[0]}{_vtt_clock(at(*g[1:5]), g[1])}{g[5]}{_vtt_clock(at(*g[6:10]), g[6])}"
+                return f"{g[0]}{_vtt_clock(at(*g[1:5]), g[1])}{g[5]}{_vtt_clock(at(*g[6:10], start=False), g[6])}"
             text = _VTT.sub(move, self._raw)
             text = _VTT_WORD.sub(lambda m: f"<{_vtt_clock(at(*m.groups()), m.group(1))}>", text)
         else:
             def move(m):
                 g = m.groups()
                 return (f"{g[0]}{_srt_clock(at(*g[1:4], g[5]), g[4], 3)}{g[6]}"
-                        f"{_srt_clock(at(*g[7:10], g[11]), g[10], 3)}")
+                        f"{_srt_clock(at(*g[7:10], g[11], start=False), g[10], 3)}")
             text = _SRT.sub(move, self._raw)
         return text.encode(self._codec)
 
@@ -247,18 +262,25 @@ class Timing:
     shift: float
     speed: float
     clear: float             # how far the best place stands out from the next best one
+    # A film that was cut differently: ((from which second of the subtitle on, how far these lines move), …)
+    parts: tuple = ()
 
     @property
     def sure(self):
         return self.clear >= CLEAR
 
+    def shift_at(self, t):
+        """The shift of the part that the line at `t` belongs to."""
+        i = bisect.bisect_right(self.parts, t, key=lambda p: p[0]) if self.parts else 0
+        return self.shift + (self.parts[max(0, i - 1)][1] if self.parts else 0.0)
+
     def off_at(self, t):
         """How many seconds a line at `t` has to move (above zero: later)."""
-        return t * self.speed + self.shift - t
+        return t * self.speed + self.shift_at(t) - t
 
     def fits(self, cues):
         """Is the file fine as it is, from its first line to its last?"""
-        return all(abs(self.off_at(c.start)) < FITS for c in (cues[0], cues[-1]))
+        return all(abs(self.off_at(c.start)) < FITS for c in (cues if self.parts else (cues[0], cues[-1])))
 
 
 # Measured on 15 minutes of 24 films: lines of another film never got past 1.7
@@ -319,3 +341,15 @@ def find_timing(speech, cues, furthest=FURTHEST) -> Optional[Timing]:
     best = int(fit.argmax())
     others = np.concatenate([fit[:max(0, best - 3 * RATE)], fit[best + 3 * RATE + 1:]])
     return Timing((best - reach) / RATE, speed, float(fit[best] - others.max()) / noise)
+
+
+def exact(speech, cues, shift, speed=1.0, near=3.0):
+    """The words say which line is spoken, the rhythm says when: the shift close to
+    `shift` at which the lines in `cues` fall together with the talking."""
+    moved = [Cue(c.start * speed + shift, c.end * speed + shift, c.text) for c in cues if c.spoken]
+    if not moved:
+        return shift
+    first, last = max(0, int((moved[0].start - 20) * RATE)), int((moved[-1].end + 20) * RATE)
+    moved = [Cue(c.start - first / RATE, c.end - first / RATE, c.text) for c in moved if c.start >= first / RATE]
+    found = find_timing(bytes(speech[first:last]), moved, int(near)) if moved else None
+    return shift + found.shift if found and found.speed == 1.0 and abs(found.shift) < near - .1 else shift

@@ -473,7 +473,7 @@ def opened(player, film, monkeypatch):
     log = []
 
     class Fake:
-        def __init__(self, video, renamer, subtitles, first, parent, colors=None, volume=80):
+        def __init__(self, video, renamer, subtitles, first, parent, colors=None, volume=80, words=True):
             log.append((video, [s.name for s in subtitles], first))
             self.saved = [film.with_name("Film (2020).en.srt")]
             self.volume = type("V", (), {"value": lambda self: 35})()
@@ -518,7 +518,7 @@ def test_test_all_takes_the_list_or_a_folder(make_window, main, player, season, 
     seen = []
 
     class Fake:
-        def __init__(self, videos, renamer, subtitles_of, parent, colors, open_one):
+        def __init__(self, videos, renamer, subtitles_of, parent, colors, open_one, words):
             seen.append([v.name for v in videos])
 
         def exec(self):
@@ -639,3 +639,93 @@ def test_a_double_click_does_not_pause(player, qapp):
                  QEvent.Type.MouseButtonRelease):
         qapp.sendEvent(picture, QMouseEvent(kind, QPointF(5, 5), QPointF(5, 5), left, left, Qt.KeyboardModifier.NoModifier))
     assert seen == ["play or pause", "play or pause", "full screen"]       # paused for a moment, and plays on
+
+
+# ── the words (Whisper) ──────────────────────────────────────────────
+@pytest.fixture
+def whisper(player, monkeypatch):
+    """Whisper with answers from a table: {subtitle's name: spoken.Opinion}."""
+    answers, asked = {}, []
+
+    def compare(video, subtitles, sound, speech, tell=lambda n: None, stop=lambda: False, memory=None):
+        asked.append([s.path.name for s in subtitles])
+        tell(3)
+        return {s.path: answers[s.path.name] for s in subtitles}
+    monkeypatch.setattr(player, "can_compare_words", lambda: True)
+    monkeypatch.setattr(player, "compare_words", compare)
+    compare.answers, compare.asked = answers, asked
+    return compare
+
+
+@pytest.fixture
+def word_dialog(player, whisper, film, tmp_path):
+    d = player.TimingDialog(film, Renamer(RenameHistory(tmp_path / "settings" / "history.json")),
+                            find_subtitle_siblings(film), listen=False)
+    d._sound = object()
+    yield d
+    d._reset()
+    d.reject()
+
+
+def test_subtitles_of_something_else_are_recognized(word_dialog, whisper, qapp):
+    from spoken import Opinion
+    whisper.answers["Film (2020).en.srt"] = Opinion("wrong", None, "en")
+    hear(qapp, word_dialog, heard(talk(1)))                      # even when the rhythm seems to fit
+    assert wait_until(qapp, lambda: word_dialog._words is not None)
+    assert "other words are spoken" in word_dialog.note.text()
+    assert word_dialog.btn_fix.isHidden()
+
+
+def test_another_cut_is_fixed_in_parts_and_saved(word_dialog, whisper, qapp, film):
+    from spoken import Opinion
+    from subtiming import Timing
+    d, before = word_dialog, SubtitleFile(find_subtitle_siblings(film)[0]).cues
+    middle = before[len(before) // 2].start
+    whisper.answers["Film (2020).en.srt"] = Opinion("parts", Timing(0.0, 1.0, 3.0, ((-1e9, 1.0), (middle, -4.0))), "en")
+    hear(qapp, d, heard(talk(1)))
+    assert wait_until(qapp, lambda: d._words is not None)
+    assert "another cut" in d.note.text() and not d.btn_fix.isHidden()
+    d.btn_fix.click()
+    assert d._changed() and d.btn_save.isEnabled() and "one by one" in d.note.text() and "now they fit" in d.note.text()
+    assert d.subtitle.cues[0].start == pytest.approx(before[0].start + 1)
+    d.btn_reset.click()                                          # back, and again
+    assert not d._changed() and d.subtitle.cues[0].start == before[0].start and not d.btn_fix.isHidden()
+    d.btn_fix.click()
+    assert d._save()
+    after = {c.text: c.start for c in SubtitleFile(find_subtitle_siblings(film)[0]).cues}
+    assert {round(after[c.text] - c.start, 2) for c in before[:len(before) // 2]} == {1.0}
+    assert {round(after[c.text] - c.start, 2) for c in before[len(before) // 2:]} == {-4.0}
+
+
+def test_words_tell_the_timing_when_the_rhythm_cant(word_dialog, whisper, qapp):
+    from spoken import Opinion
+    from subtiming import Timing
+    whisper.answers["Film (2020).en.srt"] = Opinion("fits", Timing(6.5, 1.0, 3.0), "en")
+    hear(qapp, word_dialog, heard(talk(5)))                      # a rhythm that fits nowhere
+    assert wait_until(qapp, lambda: word_dialog._words is not None)
+    assert "6.5 seconds too early" in word_dialog.note.text()
+
+
+def test_closing_stops_comparing(player, whisper, film, tmp_path, qapp, monkeypatch):
+    import threading
+    stopped, go = [], threading.Event()
+
+    def slow(video, subtitles, sound, speech, tell, stop, memory):
+        go.wait(10)
+        stopped.append(stop())
+        return {}
+    monkeypatch.setattr(player, "compare_words", slow)
+    d = player.TimingDialog(film, Renamer(RenameHistory(tmp_path / "h.json")), find_subtitle_siblings(film), listen=False)
+    d._sound = object()
+    hear(qapp, d, heard(talk(1)))
+    assert wait_until(qapp, lambda: d._comparing)
+    d.reject()
+    go.set()
+    assert wait_until(qapp, lambda: stopped == [True])
+
+
+def test_the_language_in_a_name(player):
+    assert player.language_of("Film (2020).mkv", "Film (2020).en.srt") == "en"
+    assert player.language_of("Film (2020).mkv", "Film (2020).ger.forced.srt") == "de"
+    assert player.language_of("Film (2020).mkv", "Film (2020).srt") == ""
+

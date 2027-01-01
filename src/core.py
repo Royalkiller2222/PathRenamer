@@ -177,6 +177,7 @@ DEFAULTS = {
     "subs_languages": "English",
     "subs_auto": False,            # download missing subtitles after renaming (own account, or Pro)
     "subs_hearing_impaired": False,
+    "subs_words": True,            # compare what is said in the video with the subtitles, too (Whisper)
     "subs_fix_timing": True,       # move downloaded subtitles that don't fit the video (needs the window)
     "opensubtitles_api_key": "",   # the user's own key (releases have one built in)
     "opensubtitles_username": "",

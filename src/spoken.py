@@ -1,0 +1,406 @@
+"""Do these subtitles say what is said in the film, and when?
+
+Compares the words heard in a few 30-second pieces of the film (transcribe.py)
+with the words of the subtitle. One piece says little: words are misheard, and
+subtitles shorten what is said. But when several pieces point to the same
+shift, that is no accident. No Qt in here.
+
+check() asks for pieces until it is sure or has heard enough. Its answers:
+  "fits"    the same words, with one shift (and speed) for the whole file
+  "parts"   the same words, but the film was cut differently: every part has
+            a shift of its own
+  "wrong"   other words: another film, another episode
+  "unsure"  say nothing, change nothing
+
+How it was measured: DEVELOPMENT.md, "How Whisper checks subtitles"."""
+import bisect
+import math
+import re
+import unicodedata
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from subtiming import CLEAR, RATE, SPEEDS, Timing, exact, find_timing
+
+PIECE = 30.0                      # seconds
+FAR = 240.0                       # seconds the subtitles may be off
+BIN = .25                         # seconds
+COUNT = int(2 * FAR / BIN) + 1    # shifts that are looked at
+SHIFT = np.arange(COUNT) * BIN - FAR
+NEAR = int(1.25 / BIN)            # the same shift, give or take
+AROUND = np.maximum(0, 1 - np.abs(np.arange(-6, 7)) * BIN / 1.5)        # a word is rarely heard at the exact moment
+FIRST, MORE, MOST = 9, 5, 26      # pieces: to begin with, then each time, and at most
+JUMP = .20                        # what another shift has to bring, to be believed
+LEAST = .09                       # a piece that says "here"
+
+
+# ── words ────────────────────────────────────────────────────────────
+_NO_SPACES = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]")      # Japanese, Chinese, Korean, Thai
+_NOT_SAID = re.compile(r"<[^>]+>|\{[^}]*\}|\[[^\]]*\]|\([^)]*\)|♪")
+
+
+def tokens(text):
+    """"Don't (sighs) stop!" -> ["dont", "stop"]. Languages without spaces: pairs of signs."""
+    text = unicodedata.normalize("NFKC", _NOT_SAID.sub(" ", text)).lower().replace("’", "'")
+    out = []
+    for word in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text):
+        word = word.replace("'", "")
+        out += [word[i:i + 2] for i in range(max(1, len(word) - 1))] if _NO_SPACES.search(word) else [word]
+    return out
+
+
+def said(words):
+    """[(word, second)] of what was heard, as tokens, without "(music)" and "[door slams]"."""
+    found, noise = [], False
+    for word, t in words:
+        if re.match(r"[-\s]*[(\[♪*]", word):
+            noise = True
+        if not noise:
+            # signs are paired below, across the pieces they come in
+            found += [(None, t, word)] if re.search(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", word) else \
+                [(x, t, "") for x in tokens(word)]
+        if noise and re.search(r"[)\]♪*]\W*$", word):
+            noise = False
+    out, i = [], 0
+    while i < len(found):
+        if found[i][0] is not None:
+            out.append(found[i][:2])
+            i += 1
+            continue
+        signs = []
+        while i < len(found) and found[i][0] is None:
+            signs += [(c, found[i][1]) for c in found[i][2] if re.match(r"[^\W_]", c)]
+            i += 1
+        out += [(a + b, t) for (a, t), (b, _) in zip(signs, signs[1:])]
+    return out
+
+
+class Text:
+    """Where each word is in the subtitle, and how much finding it says."""
+
+    def __init__(self, cues):
+        self.at, count = defaultdict(list), 0
+        for c in cues:
+            words, pos = tokens(c.text), 0
+            total = sum(len(w) + 1 for w in words)
+            for w in words:                               # a word's moment: by the letters before it
+                self.at[w].append(c.start + (c.end - c.start) * pos / total)
+                pos += len(w) + 1
+            count += len(words)
+        self.weight = {w: max(.15, min(1.0, -math.log10(len(ts) / max(1, count)) / 3)) * (.5 if len(w) <= 2 else 1)
+                       for w, ts in self.at.items()}
+        self.at = dict(self.at)
+
+
+@dataclass
+class Answer:
+    verdict: str = "unsure"
+    shift: float = 0.0
+    speed: float = 1.0
+    parts: list = field(default_factory=list)       # [(from which subtitle second on, shift)]
+    pieces: int = 0
+    strength: float = 0.0
+    why: str = ""
+
+
+class Stopped(Exception):
+    """Nobody wants the answer any more."""
+
+
+def _curve(text, words, speed):
+    """How much of what was heard is in the subtitle, for every shift."""
+    s, total = np.zeros(COUNT + 12), 0.0
+    for w, t in words:
+        weight = text.weight.get(w, .6 if len(w) > 2 else .3)
+        total += weight
+        if w in text.at:
+            x = np.round((t - np.asarray(text.at[w]) * speed + FAR) / BIN).astype(int)
+            x = x[(x >= 0) & (x < COUNT)]
+            if len(x):
+                line = np.zeros(COUNT + 12)
+                for j in x:
+                    line[j:j + 13] = np.maximum(line[j:j + 13], AROUND)
+                s += weight * line
+    return s[6:6 + COUNT] / max(total, 1.5), total
+
+
+def _wide(c):
+    return np.lib.stride_tricks.sliding_window_view(np.pad(c, NEAR), 2 * NEAR + 1).max(1)
+
+
+class _Heard:
+    """One piece: its time, its words, and for each speed what speaks for every shift."""
+    def __init__(self, text, t0, words):
+        self.t0, self.words, self.text, self.by_speed = t0, words, text, {}
+
+    def evidence(self, speed):
+        if speed not in self.by_speed:
+            raw, self.weight = _curve(self.text, self.words, speed)
+            wide = _wide(raw)
+            top = np.sort(wide[::NEAR])[::-1]
+            # as good as this it gets by chance, in this piece
+            self.by_speed[speed] = raw, np.maximum(0, wide - top[min(len(top) - 1, 8)])
+        return self.by_speed[speed]
+
+
+def _path(E):
+    """The best shift for every piece in film order; another shift than before costs JUMP."""
+    score, back = E[0].copy(), []
+    for e in E[1:]:
+        best = int(score.argmax())
+        stay = score >= score[best] - JUMP
+        back.append(np.where(stay, np.arange(COUNT), best))
+        score = np.where(stay, score, score[best] - JUMP) + e
+    b = int(score.argmax()); way = [b]
+    for p in reversed(back):
+        b = int(p[b]); way.append(b)
+    return float(score.max()), way[::-1]
+
+
+def _fine(pieces, speed, b):
+    """The exact shift near b, from the pieces that speak for it."""
+    lo, hi = max(0, b - NEAR), min(COUNT, b + NEAR + 1)
+    at = [SHIFT[lo + int(p.evidence(speed)[0][lo:hi].argmax())] for p in pieces if p.evidence(speed)[1][b] > LEAST]
+    return float(np.median(at)) if at else float(SHIFT[b])
+
+
+def _break(text, lines, P, t1, t2, s, s2):
+    """The line from which on the next shift counts: the one that explains most of the words heard around it."""
+    lo, hi = min(t1 - s, t2 - s2) - 20, max(t1 - s, t2 - s2) + 20
+    xs = [x for x in lines if lo <= x <= hi] or [(lo + hi) / 2]
+    before, after = [], []                              # (moment in the subtitle, weight) of words that fit each shift
+    for p in P:
+        if p.t0 > t2 + PIECE or p.t0 + PIECE < t1 - PIECE: continue
+        for w, t in p.words:
+            at = text.at.get(w)
+            if not at: continue
+            for shift, out in ((s, before), (s2, after)):
+                k = bisect.bisect_left(at, t - shift); near = [x for x in at[max(0, k - 1):k + 1] if abs(x - t + shift) < .9]
+                if near: out.append((near[0], text.weight[w]))
+    score = [sum(w for x, w in before if x < y - .05) + sum(w for x, w in after if x >= y - .05) for y in xs]
+    best = max(score); same = [i for i, v in enumerate(score) if v >= best - 1e-6]
+    gap = lambda i: xs[i] - xs[i - 1] if i else 0       # equally good: where the longest pause is
+    return xs[max(same, key=gap)] - .01
+
+
+def _first_choice(talk, length, n):
+    """n pieces spread over the film, each where most is said."""
+    out = []
+    for i in range(n):
+        lo, hi = length * i / n, max(length * i / n, length * (i + 1) / n - PIECE)
+        out.append(max(np.arange(lo, hi + .1, 3.0), key=talk))
+    return out
+
+
+def _odd_places(cues, speech, place, length):
+    """Where when people talk (known for the whole film) fits another shift much better than place(t),
+    the shift found so far: [moment], the oddest first. Only a hint where to listen."""
+    x = speech[:len(speech) // 10 * 10].reshape(-1, 10).mean(1)                          # ten times a second
+    m = np.zeros(int(max(c.end for c in cues) * 10) + 1, np.float32)
+    for c in cues: m[int(c.start * 10):int(c.end * 10)] = 1
+    pad = 4000; m = np.concatenate([np.zeros(pad), m, np.zeros(pad + len(x))]); out = []
+    W, R = 900, 700
+    for t in range(0, max(1, len(x) - W), 300):
+        a = x[t:t + W]; a = a - a.mean(); i = t - int(round(place(t / 10 + 45) * 10)) + pad - R
+        if a.std() < .05 or i < 0 or i + W + 2 * R > len(m): continue
+        b = m[i:i + W + 2 * R]; cs = np.concatenate([[0], np.cumsum(b)]); mean = (cs[W:] - cs[:-W]) / W
+        fit = np.correlate(b, a, "valid") / (np.sqrt((a ** 2).sum()) * np.sqrt(np.maximum(mean * (1 - mean) * W, 4)))
+        here = fit[R - 12:R + 13].max(); other = max(fit[:R - 30].max(), fit[R + 31:].max())
+        if here < .30 and other > here + .15: out.append((other - here, t / 10 + 30))
+    return [t for _, t in sorted(out, reverse=True)]
+
+
+def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
+    """hear(t) -> [(word, second)] of the piece starting at t; speech: 0 or 1 for every 1/100 second (SpeechFinder)."""
+    speech = np.asarray(speech); said_by = np.concatenate([[0], np.cumsum(speech > 0)])
+    at = lambda t: said_by[min(len(speech), max(0, int(t * 100)))]
+    talk = lambda t: (at(t + PIECE) - at(t)) / (PIECE * 100)
+    text = Text(cues); heard = {}; lines = sorted(c.start for c in cues)
+    answer = Answer()
+    def listen(ts):
+        for t in ts:
+            t = near(t)
+            if stop():
+                raise Stopped
+            if t not in heard and len(heard) < MOST and 0 <= t <= max(0, length - 5):
+                heard[t] = _Heard(text, t, hear(t))
+    def spread(n):                                    # where nothing was heard yet, and most is said
+        for _ in range(n):
+            free = [t for t in (near(x) for x in np.arange(0, length - 5, 10.0)) if all(abs(t - h) >= PIECE for h in heard)]
+            if not free: return
+            gap = lambda t: min([abs(t - h) for h in heard] + [length])
+            listen([max(free, key=lambda t: (.15 + talk(t)) * min(gap(t), length / 8))])
+    listen(_first_choice(talk, length, FIRST))
+    asked = set()
+    while True:
+        P = [h for _, h in sorted(heard.items()) if len(h.words) >= 4]
+        answer = _judge(text, cues, lines, P, length, heard, near, speech)
+        answer.pieces = len(heard)
+        if answer.verdict != "unsure" or len(heard) >= MOST: return answer
+        want = [near(t) for t in getattr(answer, "ask", []) if near(t) not in heard and near(t) not in asked][:MORE]
+        before = len(heard); asked.update(want); listen(want)
+        if len(heard) == before: spread(MORE)
+        if len(heard) == before: return answer
+
+
+def _judge(text, cues, lines, P, length, heard, near, speech):
+    a = Answer(); a.ask = []
+    if len(P) < 4: a.why = "too little is said"; return a
+    found = []
+    for v in SPEEDS:
+        E = np.array([p.evidence(v)[1] for p in P]); total = E.sum(0); b = int(total.argmax()); found.append((float(total[b]), v, b, E))
+    one = max(found[1:], key=lambda f: f[0])
+    if one[0] < found[0][0] * 1.25 + .1: one = found[0]
+    strength, speed, b, E = one
+    best, way = _path(E)
+    n = len(P); chance = .30 + .022 * n               # grows slowly with every piece that is heard
+    a.strength = best
+    if best < chance:
+        if n >= 8: a.verdict = "wrong"
+        else: a.why = "nothing found yet"
+        return a
+    if best < chance + .45: a.why = "a little was found"; return a
+    # parts of the film with the same shift
+    parts = []
+    for i, w in enumerate(way):
+        if parts and abs(w - parts[-1][0]) <= 1: parts[-1][1].append(i)
+        else: parts.append([w, [i]])
+    for k, (w, ix) in enumerate(parts):
+        yes = [i for i in ix if E[i][w] > LEAST]; power = sum(E[i][w] for i in yes)
+        if len(yes) >= 2 and power >= .35: continue
+        places = [x for i in yes or ix[:1] for d in (-1, 1, -2, 2) for x in [near(P[i].t0 + d * PIECE)] if 0 <= x <= length - 5 and x not in heard]
+        if places: a.ask += places[:3]; a.why = "a part with too little behind it"
+        elif k in (0, len(parts) - 1) and power >= .20 and len(parts) > 1: continue
+        else: a.why = "a part with too little behind it"; return a
+    if a.ask: return a
+    if len(parts) > 1 and speed != 1.0: a.why = "parts and another speed"; return a
+    if len(parts) > 6: a.why = "too many parts"; return a
+    shifts = [_fine([P[i] for i in ix], speed, w) for w, ix in parts]
+    # where one part ends and the next begins: listen in between until the gap is small
+    edges = []
+    for (w, ix), (w2, ix2) in zip(parts, parts[1:]):
+        t1 = P[max(i for i in ix if E[i][w] > LEAST)].t0 + PIECE; t2 = P[min(i for i in ix2 if E[i][w2] > LEAST)].t0
+        if t2 - t1 >= PIECE * .9:
+            m = (t1 + t2 - PIECE) / 2; free = [t for t in (m, t1, t2 - PIECE) if all(abs(t - h) > 8 for h in heard)]
+            if free: a.ask += free[:1]
+        edges.append((t1, t2))
+    # every stretch of the subtitle needs somebody who confirmed it
+    yes = []
+    for (w, ix), s in zip(parts, shifts): yes += [(P[i].t0 + PIECE / 2, s) for i in ix if E[i][w] > LEAST]
+    inside = lambda t: [s for (w, ix), s in zip(parts, shifts)][sum(t >= (e[0] + e[1]) / 2 for e in edges)]
+    moments = [t * speed + shifts[0] for t in lines]
+    if len(parts) > 1: moments = [t for t in np.arange(0, length, 20.0)]; moments = [t for t in moments if sum(1 for x in lines if abs(x + inside(t) - t) < 15) >= 2]
+    moments = [t for t in moments if 0 <= t <= length]
+    limit = max(75.0, length / 9)
+    if moments:
+        ends = [(moments[0], "begin"), (moments[-1], "end")]; known = sorted(t for t, _ in yes)
+        # a cut shortly before the end or after the beginning: the first and the last lines need their own proof
+        for t, where in ends:
+            if min(abs(t - k) for k in known) <= 40: continue
+            way = -1 if where == "end" else 1
+            tried = [h for h in heard if abs(h + PIECE / 2 - t) <= 75]
+            if len(tried) < 3: a.ask += [x for x in (t - PIECE / 2 + way * d for d in (12, 42, 72)) if near(x) not in heard][:3 - len(tried)]
+            elif min(abs(t - k) for k in known) > limit: a.ask.append((t + (known[-1] if where == "end" else known[0])) / 2 - PIECE / 2)
+        for k, k2 in zip(known, known[1:]):
+            if k2 - k > 2 * limit: a.ask.append((k + k2) / 2 - PIECE / 2)
+    # pieces full of words that say nothing for the shift they should have
+    for (w, ix), s in zip(parts, shifts):
+        for i in ix:
+            if E[i][w] <= LEAST and P[i].weight >= 6 and sum(1 for x in lines if 0 <= x * speed + s - P[i].t0 < PIECE) >= 3:
+                a.ask += [P[i].t0 - PIECE, P[i].t0 + PIECE]; a.silent = getattr(a, "silent", 0) + 1
+    a.ask = [t for t in a.ask if all(abs(t - h) > 8 for h in heard) and -5 <= t <= length]
+    if not a.ask and speed == 1.0:
+        odd = [t for t in _odd_places(cues, speech, inside, length) if near(t) not in heard]
+        a.ask = odd[:4]
+    if a.ask: a.why = "a part nobody confirmed"; return a
+    if len(parts) == 1:
+        second = np.concatenate([E.sum(0)[:max(0, b - 16)], E.sum(0)[b + 17:]]).max()
+        if strength < 1.9 * second: a.why = "two places fit"; return a
+        a.verdict, a.shift, a.speed = "fits", shifts[0], speed; return a
+    begin = [-1e9]
+    for (t1, t2), s, s2 in zip(edges, shifts, shifts[1:]):
+        begin.append(_break(text, lines, P, t1, t2, s, s2))
+    a.verdict = "parts"; a.parts = list(zip(begin, shifts)); return a
+
+
+# ── a film, its subtitles and Whisper ────────────────────────────────
+@dataclass(frozen=True)
+class Opinion:
+    """What the words say about one subtitle."""
+    verdict: str                     # "fits", "parts", "wrong", "unsure", or "language": spoken in another one
+    timing: object = None            # the Timing that fits ("fits", "parts")
+    spoken: str = ""                 # the language of the film, like "en"
+
+
+class Film:
+    """What Whisper heard in one film so far: a second subtitle costs little."""
+
+    def __init__(self, transcriber, sound, speech, memory=None):
+        """sound: transcribe.Sound; speech: SpeechFinder.speech; memory: what an earlier Film of it heard"""
+        self.transcriber, self.sound = transcriber, sound
+        self.speech = np.frombuffer(bytes(speech), np.uint8)
+        self.memory = memory if memory is not None else {}
+        self.heard = self.memory.setdefault("heard", {})
+
+    def _near(self, t):
+        """Pieces start every 30 seconds, so they can be used again."""
+        return min(max(0, int(self.sound.seconds - PIECE)), max(0, round(t / PIECE) * int(PIECE)))
+
+    def _hear(self, t):
+        if t not in self.heard:
+            words = self.transcriber.words(self.sound.piece(t), self.memory["language"])
+            self.heard[t] = said([(w, t + at) for w, at in words])
+        return self.heard[t]
+
+    def find_language(self):
+        """The language most is said in, from where most is said."""
+        if "language" not in self.memory:
+            count = np.concatenate([[0], np.cumsum(self.speech > 0)])
+            step, size = int(PIECE * RATE), len(self.speech)
+            by_talk = sorted(range(0, max(1, size - step // 2), step),
+                             key=lambda i: count[i] - count[min(size, i + step)])
+            found = [self.transcriber.language(self.sound.piece(i / RATE)) for i in by_talk[:2]]
+            if len(set(found)) > 1 and len(by_talk) > 2:
+                found.append(self.transcriber.language(self.sound.piece(by_talk[2] / RATE)))
+            self.memory["language"] = max(found, key=found.count)
+        return self.memory["language"]
+
+    def compare(self, cues, language="", tell=lambda pieces: None, stop=lambda: False):
+        """An Opinion about these lines. language: theirs, like "en", if it is known.
+        tell(number of pieces heard) while it works; raises Stopped once stop() says so."""
+        cues = [c for c in cues if c.spoken]
+        spoken = self.find_language()
+        if language and language != spoken and frozenset((language, spoken)) not in _ALIKE:
+            return Opinion("language", None, spoken)
+        count = [0]
+
+        def hear(t):
+            count[0] += 1
+            tell(count[0])
+            return self._hear(t)
+        answer = check(cues, hear, self.sound.seconds, self.speech, self._near, stop)
+        if answer.verdict == "fits":
+            return Opinion("fits", self._exact(cues, answer.shift, answer.speed), spoken)
+        if answer.verdict == "parts":
+            parts, speech = [], bytes(self.speech)
+            for (begin, shift), (end, _) in zip(answer.parts, answer.parts[1:] + [(math.inf, 0)]):
+                lines = [c for c in cues if begin <= c.start < end]
+                parts.append((begin, round(exact(speech, lines, shift), 2)))
+            return Opinion("parts", Timing(0.0, 1.0, CLEAR, tuple(parts)), spoken)
+        return Opinion(answer.verdict, None, spoken)
+
+    def _exact(self, cues, shift, speed):
+        """The words know which line it is, when people talk tells it to a hundredth."""
+        speech = bytes(self.speech)
+        whole = find_timing(speech, cues)
+        if whole and whole.sure and all(abs(c.start * whole.speed + whole.shift - c.start * speed - shift) < 1.5
+                                        for c in (cues[0], cues[-1])):
+            return whole
+        return Timing(round(exact(speech, cues, shift, speed), 2), speed, CLEAR)
+
+
+# Whisper mixes these up, and their words are close enough to compare
+_ALIKE = {frozenset(p) for p in (("no", "nn"), ("no", "da"), ("zh", "yue"), ("hr", "sr"), ("hr", "bs"), ("sr", "bs"),
+                                 ("id", "ms"), ("gl", "pt"), ("gl", "es"))}
