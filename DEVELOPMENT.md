@@ -259,7 +259,7 @@ long pauses, were kept for the end (after them, only `_confirmed` was added):
 | the right ones, moved or at another speed | 18 | 18 | 0 | 0 |
 | of another "episode" or something else | 30 | 30 | 0 | 0 |
 | for another cut, 1 to 3 cuts of 3 to 60 seconds | 48 | 42 | 5 | 1 (95% of its lines right) |
-| for another cut, half of the cuts under 6 seconds | 72 | 47 | 17 | 8 (89 to 97% of their lines right) |
+| for another cut, half of the cuts under 6 seconds | 72 | 48 | 17 | 7 (89 to 97% of their lines right) |
 
 "Right" means that at least 97% of the lines are less than 1.2 seconds off. Over 32 recordings
 and four films of 80 minutes, 147 of 148 right subtitles were fixed, 1 was "not sure", and none got
