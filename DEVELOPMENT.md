@@ -244,14 +244,15 @@ model `base`, 57 MB), and `spoken.py` looks for the words in the subtitle.
 - Whisper gets each piece from the first talking on (`first_talk`): after a long silence or
   music it puts the first words up to nine seconds too early.
 - The words say which line is spoken; `timing_of` then uses the rhythm to get it right to a
-  few hundredths of a second, and lets all lines together decide where a part begins (`_divide`).
+  few hundredths of a second. All lines together have to confirm small steps (`_confirmed`), and
+  they decide where a part begins (`_divide`).
 - Subtitles in another language than the film are not judged by their words.
 
 Measured with the `base` model on meetings from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/)
 (CC BY 4.0, text written by people), 20 minutes each, mixed with a film's music and noises. The
 subtitles were shortened and changed like real ones. Always four recordings have the same people
 and the same topic, like episodes of a show. The last six, with long music at the beginning and
-long pauses, were used only once, after the rules were final:
+long pauses, were kept for the end (after them, only `_confirmed` was added):
 
 | Subtitles | | Right | Not sure | Sure but false |
 |---|---|---|---|---|
@@ -262,7 +263,8 @@ long pauses, were used only once, after the rules were final:
 
 "Right" means that at least 97% of the lines are less than 1.2 seconds off. Over 32 recordings
 and four films of 80 minutes, 147 of 148 right subtitles were fixed, 1 was "not sure", and none got
-worse or was called wrong.
+worse or was called wrong. In 24 recordings in English, Spanish, French, German, Portuguese and
+Japanese (FLEURS), 20 right subtitles were fixed, 4 were "not sure", and all 24 wrong ones recognized.
 
 To run it from source: `python src/get_model.py` once. The release build puts the model
 next to `PathRenamer.exe` (installer) or inside it (portable). Without the model, or on a

@@ -536,26 +536,58 @@ class Film:
 
 STEPS = np.arange(-80, 81) / 10   # seconds around the shift the words found
 ANOTHER = 5.0                     # what one more part has to bring (see _divide)
+CONFIRMED = 1.0                   # how much better its lines must like it there (see _confirmed)
 
 
-def _divide(cues, speech, timing):
+class _Talk:
+    """How well a line likes to be shown at some moment: people talk while it is there, and less around it."""
+
+    def __init__(self, speech):
+        self.sum = np.concatenate([[0], np.cumsum(np.asarray(speech) > 0)]).astype(np.float32)
+        self.size = len(self.sum) - 1
+
+    def _at(self, seconds):
+        return self.sum[np.clip((seconds * RATE).astype(int), 0, self.size)]
+
+    def likes(self, cue, starts):
+        length, at = max(.6, min(6.0, cue.end - cue.start)), self._at
+        inside = (at(starts + length) - at(starts)) / (length * RATE)
+        around = (at(starts - .05) - at(starts - .65)
+                  + at(starts + length + .65) - at(starts + length + .05)) / (1.2 * RATE)
+        like = inside - .6 * around
+        like[(starts < 0) | (starts + length > self.size / RATE)] = like.min()
+        return like
+
+
+def _confirmed(cues, talk, parts):
+    """[(begin, shift)] without the small steps that the lines themselves don't confirm."""
+    parts = list(parts)
+    k = 1
+    while k < len(parts):
+        ends = [*(begin for begin, _ in parts[1:]), math.inf]
+        a, b = parts[k - 1][1], parts[k][1]
+        if abs(a - b) <= STEPS[-1]:
+            sides = [[c for c in cues if parts[i][0] <= c.start < ends[i]] for i in (k - 1, k)]
+            gain = [sum(float(np.subtract(*talk.likes(c, c.start + np.array([own, other])))) for c in lines)
+                    for lines, own, other in ((sides[0], a, b), (sides[1], b, a))]
+            weak = min((0, 1), key=lambda i: gain[i])
+            if gain[weak] < CONFIRMED:
+                parts[k - 1:k + 1] = [(parts[k - 1][0], (b, a)[weak])]
+                k = max(1, k - 1)
+                continue
+        k += 1
+    return parts
+
+
+def _divide(cues, talk, timing):
     """[(line, shift)], in order: the same timing, divided further where small steps were missed.
 
     The words were heard in a few places only, but whether people talk while a line is shown is known for
     all of them. Every line says how well it likes each of STEPS; the best path through all lines wins,
     and each change of the step costs ANOTHER. On right subtitles this never found a step (measured)."""
-    talk = np.concatenate([[0], np.cumsum(np.asarray(speech) > 0)]).astype(np.float32)
-    size = len(talk) - 1
-
-    def at(seconds):
-        return talk[np.clip((seconds * RATE).astype(int), 0, size)]
     likes = []
     for c in cues:
-        start, length = c.start + timing.off_at(c.start) + STEPS, max(.6, min(6.0, c.end - c.start))
-        inside = (at(start + length) - at(start)) / (length * RATE)
-        around = (at(start - .05) - at(start - .65) + at(start + length + .65) - at(start + length + .05)) / (1.2 * RATE)
-        like = inside - .6 * around
-        like[(start < 0) | (start + length > size / RATE)] = like.min()
+        like = talk.likes(c, c.start + timing.off_at(c.start) + STEPS)
         likes.append(like - like.mean())
     best, back = likes[0].copy(), []
     for like in likes[1:]:
@@ -576,7 +608,7 @@ def timing_of(answer, cues, speech):
     for an Answer, or None."""
     if answer.verdict not in ("fits", "parts"):
         return None
-    sound, cues = bytes(speech), sorted(cues, key=lambda c: c.start)
+    sound, talk, cues = bytes(speech), _Talk(speech), sorted(cues, key=lambda c: c.start)
     if answer.verdict == "fits":
         timing = Timing(round(exact(sound, cues, answer.shift, answer.speed), 2), answer.speed, CLEAR)
         whole = find_timing(sound, cues)
@@ -587,11 +619,11 @@ def timing_of(answer, cues, speech):
             return timing
     else:
         ends = [*(begin for begin, _ in answer.parts[1:]), math.inf]
-        timing = Timing(0.0, 1.0, CLEAR, tuple(
+        timing = Timing(0.0, 1.0, CLEAR, tuple(_confirmed(cues, talk, [
             (float(begin), float(round(exact(sound, [c for c in cues if begin <= c.start < end], shift), 2)))
-            for (begin, shift), end in zip(answer.parts, ends)))
+            for (begin, shift), end in zip(answer.parts, ends)])))
     parts = []                                       # [lines, shift]
-    for c, shift in _divide(cues, speech, timing):
+    for c, shift in _divide(cues, talk, timing):
         if parts and abs(shift - parts[-1][1]) <= .5:
             parts[-1][0].append(c)
         else:

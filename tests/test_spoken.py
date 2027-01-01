@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("numpy")
-from spoken import Film, Stopped, check, first_talk, said, tokens      # noqa: E402
+from spoken import Answer, Film, Stopped, check, first_talk, said, timing_of, tokens      # noqa: E402
 from subtiming import RATE, Cue, Timing            # noqa: E402
 
 LENGTH = 1500
@@ -154,3 +154,16 @@ def test_one_piece_with_wrong_times_is_no_other_cut():
     a = check(lines(f), lambda t: [(w, x - (9 if t < 60 else 0)) for w, x in right(t)], LENGTH, speech(f),
               lambda t: round(t / 30) * 30)
     assert a.verdict == "fits" and a.shift == pytest.approx(0, abs=.4)
+
+
+def test_a_small_step_needs_the_lines_to_agree():
+    """Two pieces with imprecise times once looked like a step of a second (right subtitles were divided)."""
+    f = film(4)
+    cues = lines(f)
+    early = [Cue(c.start - 12.3, c.end - 12.3, c.text) for c in cues if c.start > 13]
+    wrong = timing_of(Answer("parts", parts=[(-1e9, 12.4), (900.0, 11.0)]), early, speech(f))
+    assert not wrong.parts and wrong.shift == pytest.approx(12.3, abs=.15)
+    # and a real one stays
+    later = [Cue(c.start + (1.5 if c.start > 900 else 0), c.end + (1.5 if c.start > 900 else 0), c.text) for c in cues]
+    right = timing_of(Answer("parts", parts=[(-1e9, 0.1), (901.0, -1.4)]), later, speech(f))
+    assert [round(s, 1) for _, s in right.parts] == pytest.approx([0, -1.5], abs=.11)
