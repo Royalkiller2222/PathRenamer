@@ -235,25 +235,34 @@ model `base`, 57 MB), and `spoken.py` looks for the words in the subtitle.
   which its words are in the subtitle; rare words count more. What a piece finds by
   chance is taken off first.
 - `_path` follows the best shift through the film. Another shift has to bring enough to be
-  believed: that's how other cuts are found.
+  believed: that's how other cuts are found. `_small_steps` splits parts whose shift changes
+  by only a second or two.
 - It isn't sure before the first lines, the last lines and everything in between were
   confirmed by something it heard, and it listens in more places until they are (28 at most).
-  Where the rhythm doesn't fit the shift (`_odd_places`), it listens as well.
-- The words say which line is spoken; `exact()` then uses the rhythm to get it right to a
-  few hundredths of a second.
+  It also listens where the rhythm doesn't fit (`_odd_places`) and where people talk but the
+  subtitle has nothing (`_no_lines`).
+- Whisper gets each piece from the first talking on (`first_talk`): after a long silence or
+  music it puts the first words up to nine seconds too early.
+- The words say which line is spoken; `timing_of` then uses the rhythm to get it right to a
+  few hundredths of a second, and lets all lines together decide where a part begins (`_divide`).
 - Subtitles in another language than the film are not judged by their words.
 
-Measured with the `base` model on recordings that weren't used to develop it: 16 meetings
-of 20 minutes from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0, text written by people),
-mixed with a film's music and noises; the subtitles were shortened and changed like real
-ones. Always four recordings have the same people and the same topic, like episodes.
+Measured with the `base` model on meetings from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/)
+(CC BY 4.0, text written by people), 20 minutes each, mixed with a film's music and noises. The
+subtitles were shortened and changed like real ones. Always four recordings have the same people
+and the same topic, like episodes of a show. The last six, with long music at the beginning and
+long pauses, were used only once, after the rules were final:
 
 | Subtitles | | Right | Not sure | Sure but false |
 |---|---|---|---|---|
-| the right ones, moved or at another speed | 48 | 48 | 0 | 0 |
-| of another "episode" | 48 | 48 | 0 | 0 |
-| of something else | 80 | 80 | 0 | 0 |
-| for another cut (1 to 3 cuts) | 64 | 51 | 12 | 1 (5 lines 1.4 seconds off) |
+| the right ones, moved or at another speed | 18 | 18 | 0 | 0 |
+| of another "episode" or something else | 30 | 30 | 0 | 0 |
+| for another cut, 1 to 3 cuts of 3 to 60 seconds | 48 | 42 | 5 | 1 (95% of its lines right) |
+| for another cut, half of the cuts under 6 seconds | 72 | 47 | 17 | 8 (89 to 97% of their lines right) |
+
+"Right" means that at least 97% of the lines are less than 1.2 seconds off. Over 32 recordings
+and four films of 80 minutes, 147 of 148 right subtitles were fixed, 1 was "not sure", and none got
+worse or was called wrong.
 
 To run it from source: `python src/get_model.py` once. The release build puts the model
 next to `PathRenamer.exe` (installer) or inside it (portable). Without the model, or on a

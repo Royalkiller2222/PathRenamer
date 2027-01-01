@@ -104,6 +104,8 @@ class Answer:
     pieces: int = 0
     strength: float = 0.0
     why: str = ""
+    ask: list = field(default_factory=list)         # where to listen next, when it isn't sure
+    again: bool = False                             # judge once more: a piece is doubted now
 
 
 class Stopped(Exception):
@@ -155,9 +157,11 @@ def _path(E):
         stay = score >= score[best] - JUMP
         back.append(np.where(stay, np.arange(COUNT), best))
         score = np.where(stay, score, score[best] - JUMP) + e
-    b = int(score.argmax()); way = [b]
+    b = int(score.argmax())
+    way = [b]
     for p in reversed(back):
-        b = int(p[b]); way.append(b)
+        b = int(p[b])
+        way.append(b)
     return float(score.max()), way[::-1]
 
 
@@ -194,17 +198,19 @@ def _break(text, lines, P, t1, t2, s, s2):
     xs = [x for x in lines if lo <= x <= hi] or [(lo + hi) / 2]
     before, after = [], []                              # (moment in the subtitle, weight) of words that fit each shift
     for p in P:
-        if p.t0 > t2 + PIECE or p.t0 + PIECE < t1 - PIECE: continue
+        if p.t0 > t2 + PIECE or p.t0 + PIECE < t1 - PIECE:
+            continue
         for w, t in p.words:
             at = text.at.get(w)
-            if not at: continue
-            for shift, out in ((s, before), (s2, after)):
-                k = bisect.bisect_left(at, t - shift); near = [x for x in at[max(0, k - 1):k + 1] if abs(x - t + shift) < .9]
-                if near: out.append((near[0], text.weight[w]))
+            for shift, out in ((s, before), (s2, after)) if at else ():
+                k = bisect.bisect_left(at, t - shift)
+                close = [x for x in at[max(0, k - 1):k + 1] if abs(x - t + shift) < .9]
+                if close:
+                    out.append((close[0], text.weight[w]))
     score = [sum(w for x, w in before if x < y - .05) + sum(w for x, w in after if x >= y - .05) for y in xs]
-    best = max(score); same = [i for i, v in enumerate(score) if v >= best - 1e-6]
-    gap = lambda i: xs[i] - xs[i - 1] if i else 0       # equally good: where the longest pause is
-    return xs[max(same, key=gap)] - .01
+    same = [i for i, v in enumerate(score) if v >= max(score) - 1e-6]
+    # equally good: where the longest pause is
+    return xs[max(same, key=lambda i: xs[i] - xs[i - 1] if i else 0)] - .01
 
 
 def _first_choice(talk, length, n):
@@ -237,20 +243,28 @@ def _rhythm(cues, speech, t1, t2, shift):
 def _odd_places(cues, speech, place, length):
     """Where when people talk (known for the whole film) fits another shift much better than place(t),
     the shift found so far: [moment], the oddest first. Only a hint where to listen."""
-    x = speech[:len(speech) // 10 * 10].reshape(-1, 10).mean(1)                          # ten times a second
-    m = np.zeros(int(max(c.end for c in cues) * 10) + 1, np.float32)
-    for c in cues: m[int(c.start * 10):int(c.end * 10)] = 1
-    pad = 4000; m = np.concatenate([np.zeros(pad), m, np.zeros(pad + len(x))]); out = []
-    W, R = 900, 700
-    for t in range(0, max(1, len(x) - W), 300):
-        a = x[t:t + W]; a = a - a.mean(); i = t - int(round(place(t / 10 + 45) * 10)) + pad - R
-        if a.std() < .05 or i < 0 or i + W + 2 * R > len(m): continue
-        b = m[i:i + W + 2 * R]; cs = np.concatenate([[0], np.cumsum(b)]); mean = (cs[W:] - cs[:-W]) / W
-        fit = np.correlate(b, a, "valid") / (np.sqrt((a ** 2).sum()) * np.sqrt(np.maximum(mean * (1 - mean) * W, 4)))
-        here = fit[R - 8:R + 9].max(); other = max(fit[:R - 30].max(), fit[R + 31:].max())
-        close = max(fit[R - 80:R - 11].max(), fit[R + 12:R + 81].max())          # a small step, one to eight seconds
-        if here < .30 and other > here + .15 or close > max(.35, here + .15):
-            out.append((max(other, close + .1) - here, t / 10 + 30))
+    talk = speech[:len(speech) // 10 * 10].reshape(-1, 10).mean(1)                       # ten times a second
+    shown = np.zeros(int(max(c.end for c in cues) * 10) + 1, np.float32)
+    for c in cues:
+        shown[int(c.start * 10):int(c.end * 10)] = 1
+    pad, size, reach = 4000, 900, 700                    # 90 seconds of film, up to 70 seconds away
+    shown, out = np.concatenate([np.zeros(pad), shown, np.zeros(pad + len(talk))]), []
+    for t in range(0, max(1, len(talk) - size), 300):
+        a = talk[t:t + size]
+        a = a - a.mean()
+        i = t - int(round(place(t / 10 + 45) * 10)) + pad - reach
+        if a.std() < .05 or i < 0 or i + size + 2 * reach > len(shown):
+            continue
+        b = shown[i:i + size + 2 * reach]
+        total = np.concatenate([[0], np.cumsum(b)])
+        mean = (total[size:] - total[:-size]) / size
+        fit = np.correlate(b, a, "valid") / (np.sqrt((a ** 2).sum())
+                                             * np.sqrt(np.maximum(mean * (1 - mean) * size, 4)))
+        here = fit[reach - 8:reach + 9].max()
+        far = max(fit[:reach - 30].max(), fit[reach + 31:].max())
+        close = max(fit[reach - 80:reach - 11].max(), fit[reach + 12:reach + 81].max())  # a step of one to eight seconds
+        if here < .30 and far > here + .15 or close > max(.35, here + .15):
+            out.append((max(far, close + .1) - here, t / 10 + 30))
     return [t for _, t in sorted(out, reverse=True)]
 
 
@@ -275,133 +289,176 @@ def _no_lines(lines, speech, place, length, speed=1.0):
 
 def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
     """hear(t) -> [(word, second)] of the piece starting at t; speech: 0 or 1 for every 1/100 second (SpeechFinder)."""
-    speech = np.asarray(speech); said_by = np.concatenate([[0], np.cumsum(speech > 0)])
-    at = lambda t: said_by[min(len(speech), max(0, int(t * 100)))]
-    talk = lambda t: (at(t + PIECE) - at(t)) / (PIECE * 100)
-    text = Text(cues); heard = {}; lines = sorted(c.start for c in cues)
-    answer = Answer()
-    def listen(ts):
-        for t in ts:
+    speech = np.asarray(speech)
+    so_far = np.concatenate([[0], np.cumsum(speech > 0)])
+    text, lines = Text(cues), sorted(c.start for c in cues)
+    heard, asked, doubts = {}, set(), []
+
+    def talk(t):
+        """How much of the piece at t is talking."""
+        a, b = (so_far[min(len(speech), max(0, int(x * 100)))] for x in (t, t + PIECE))
+        return (b - a) / (PIECE * 100)
+
+    def listen(places):
+        for t in places:
             t = near(t)
             if stop():
                 raise Stopped
             if t not in heard and len(heard) < MOST and 0 <= t <= max(0, length - 5):
                 heard[t] = _Heard(text, t, hear(t))
-    def spread(n):                                    # where nothing was heard yet, and most is said
+
+    def spread(n):
+        """Where nothing was heard yet, and most is said."""
         for _ in range(n):
-            free = [t for t in (near(x) for x in np.arange(0, length - 5, 10.0)) if all(abs(t - h) >= PIECE for h in heard)]
-            if not free: return
-            gap = lambda t: min([abs(t - h) for h in heard] + [length])
-            listen([max(free, key=lambda t: (.15 + talk(t)) * min(gap(t), length / 8))])
+            free = [t for t in (near(x) for x in np.arange(0, length - 5, 10.0))
+                    if all(abs(t - h) >= PIECE for h in heard)]
+            if not free:
+                return
+            listen([max(free, key=lambda t: (.15 + talk(t)) * min(min([abs(t - h) for h in heard] + [length]),
+                                                                  length / 8))])
+
     listen(_first_choice(talk, length, FIRST))
-    asked, doubts = set(), []
     while True:
-        while True:
-            P = [h for _, h in sorted(heard.items()) if len(h.words) >= 4 and not h.doubted]
-            answer = _judge(text, cues, lines, P, length, heard, near, speech, doubts)
-            if not getattr(answer, "again", False):
-                break                                 # (else: once more without the piece it doubts)
+        answer = None
+        while answer is None or answer.again:            # (again: without a piece that is doubted now)
+            pieces = [h for _, h in sorted(heard.items()) if len(h.words) >= 4 and not h.doubted]
+            answer = _judge(text, cues, lines, pieces, length, heard, near, speech, doubts)
         answer.pieces = len(heard)
-        if answer.verdict != "unsure" or len(heard) >= MOST: return answer
-        want = [near(t) for t in getattr(answer, "ask", []) if near(t) not in heard and near(t) not in asked][:MORE]
-        before = len(heard); asked.update(want); listen(want)
-        if len(heard) == before: spread(MORE)
-        if len(heard) == before: return answer
+        if answer.verdict != "unsure" or len(heard) >= MOST:
+            return answer
+        want = [t for t in map(near, answer.ask) if t not in heard and t not in asked][:MORE]
+        before = len(heard)
+        asked.update(want)
+        listen(want)
+        if len(heard) == before:
+            spread(MORE)
+        if len(heard) == before:
+            return answer
 
 
 def _judge(text, cues, lines, P, length, heard, near, speech, doubts):
-    a = Answer(); a.ask = []
-    if len(P) < 4: a.why = "too little is said"; return a
+    """The Answer from the pieces P heard so far, in film order. "unsure" comes with places to listen to (ask)."""
+    def unsure(why, ask=()):
+        return Answer(strength=strength, why=why, ask=list(ask))
+    strength = 0.0
+    if len(P) < 4:
+        return unsure("too little is said")
+
+    # The speed: another one only when it is clearly better
     found = []
     for v in SPEEDS:
-        E = np.array([p.evidence(v)[1] for p in P]); total = E.sum(0); b = int(total.argmax()); found.append((float(total[b]), v, b, E))
+        E = np.array([p.evidence(v)[1] for p in P])
+        total = E.sum(0)
+        found.append((float(total.max()), v, int(total.argmax()), E))
     one = max(found[1:], key=lambda f: f[0])
-    if one[0] < found[0][0] * 1.25 + .1: one = found[0]
-    strength, speed, b, E = one
-    best, way = _path(E)
-    n = len(P); chance = .30 + .022 * n               # grows slowly with every piece that is heard
-    a.strength = best
-    if best < chance:
-        if n >= 8: a.verdict = "wrong"
-        else: a.why = "nothing found yet"
-        return a
-    if best < chance + .45: a.why = "a little was found"; return a
-    # parts of the film with the same shift
+    if one[0] < found[0][0] * 1.25 + .1:
+        one = found[0]
+    alone, speed, b, E = one
+    strength, way = _path(E)
+    chance = .30 + .022 * len(P)                         # grows slowly with every piece that is heard
+    if strength < chance:
+        return Answer("wrong", strength=strength) if len(P) >= 8 else unsure("nothing found yet")
+    if strength < chance + .45:
+        return unsure("a little was found")
+
+    # Parts of the film with the same shift: [[shift (its place in SHIFT), [pieces]]]
     parts = []
     for i, w in enumerate(way):
-        if parts and abs(w - parts[-1][0]) <= 1: parts[-1][1].append(i)
-        else: parts.append([w, [i]])
+        if parts and abs(w - parts[-1][0]) <= 1:
+            parts[-1][1].append(i)
+        else:
+            parts.append([w, [i]])
     if speed == 1.0:
         parts = [half for part in parts for half in _small_steps(P, E, speed, *part)]
+    ask = []
     for k, (w, ix) in enumerate(parts):
-        yes = [i for i in ix if E[i][w] > LEAST]; power = sum(E[i][w] for i in yes)
-        if len(yes) >= 2 and power >= .35: continue
-        places = [x for i in yes or ix[:1] for d in (-1, 1, -2, 2) for x in [near(P[i].t0 + d * PIECE)] if 0 <= x <= length - 5 and x not in heard]
-        if places: a.ask += places[:3]; a.why = "a part with too little behind it"
+        yes = [i for i in ix if E[i][w] > LEAST]
+        power = sum(E[i][w] for i in yes)
+        if len(yes) >= 2 and power >= .35:
+            continue
+        places = [x for i in yes or ix[:1] for x in (near(P[i].t0 + d * PIECE) for d in (-1, 1, -2, 2))
+                  if 0 <= x <= length - 5 and x not in heard]
+        if places:
+            ask += places[:3]
         elif k in (0, len(parts) - 1) and power >= .20 and len(parts) > 1:
             # One piece alone, where there is no room for two. Whisper can be wrong about when a word
             # was said, so when people talk has to agree
             other = SHIFT[parts[1 if k == 0 else k - 1][0]]
             t = P[yes[0]].t0
-            if _rhythm(cues, speech, t - 5, t + PIECE + 5, SHIFT[w]) > _rhythm(cues, speech, t - 5, t + PIECE + 5, other) + .10:
-                continue
-            P[yes[0]].doubted = True
-            a.why = "times that can't be right"; a.again = True
-            return a
-        else: a.why = "a part with too little behind it"; return a
-    if a.ask: return a
-    if len(parts) > 1 and speed != 1.0: a.why = "parts and another speed"; return a
-    if len(parts) > 6: a.why = "too many parts"; return a
+            if _rhythm(cues, speech, t - 5, t + PIECE + 5, SHIFT[w]) <= \
+                    _rhythm(cues, speech, t - 5, t + PIECE + 5, other) + .10:
+                P[yes[0]].doubted = True
+                return Answer(why="times that can't be right", again=True)
+        else:
+            return unsure("a part with too little behind it", ask)
+    if ask:
+        return unsure("a part with too little behind it", ask)
+    if len(parts) > 1 and speed != 1.0:
+        return unsure("parts and another speed")
+    if len(parts) > 6:
+        return unsure("too many parts")
     shifts = [_fine([P[i] for i in ix], speed, w) for w, ix in parts]
-    # where one part ends and the next begins: listen in between until the gap is small
+
+    # Where one part ends and the next begins: listen in between until the gap is small
     edges = []
     for (w, ix), (w2, ix2) in zip(parts, parts[1:]):
-        t1 = P[max(i for i in ix if E[i][w] > LEAST)].t0 + PIECE; t2 = P[min(i for i in ix2 if E[i][w2] > LEAST)].t0
+        t1 = P[max(i for i in ix if E[i][w] > LEAST)].t0 + PIECE
+        t2 = P[min(i for i in ix2 if E[i][w2] > LEAST)].t0
         if t2 - t1 >= PIECE * .9:
-            m = (t1 + t2 - PIECE) / 2; free = [t for t in (m, t1, t2 - PIECE) if all(abs(t - h) > 8 for h in heard)]
-            if free: a.ask += free[:1]
+            ask += [t for t in ((t1 + t2 - PIECE) / 2, t1, t2 - PIECE) if all(abs(t - h) > 8 for h in heard)][:1]
         edges.append((t1, t2))
-    # every stretch of the subtitle needs somebody who confirmed it
-    yes = []
-    for (w, ix), s in zip(parts, shifts): yes += [(P[i].t0 + PIECE / 2, s) for i in ix if E[i][w] > LEAST]
-    inside = lambda t: [s for (w, ix), s in zip(parts, shifts)][sum(t >= (e[0] + e[1]) / 2 for e in edges)]
-    moments = [t * speed + shifts[0] for t in lines]
-    if len(parts) > 1: moments = [t for t in np.arange(0, length, 20.0)]; moments = [t for t in moments if sum(1 for x in lines if abs(x + inside(t) - t) < 15) >= 2]
+
+    def inside(t):
+        """The shift at a moment of the film."""
+        return shifts[sum(t >= (t1 + t2) / 2 for t1, t2 in edges)]
+
+    def put(x):
+        """A line's moment in the film."""
+        return min((x + s for s in shifts), key=lambda t: abs(t - inside(t) - x))
+
+    # The first lines, the last ones and everything in between need somebody who confirmed them
+    known = sorted(P[i].t0 + PIECE / 2 for w, ix in parts for i in ix if E[i][w] > LEAST)
+    if len(parts) > 1:
+        moments = [t for t in np.arange(0, length, 20.0)
+                   if sum(1 for x in lines if abs(x + inside(t) - t) < 15) >= 2]
+    else:
+        moments = [t * speed + shifts[0] for t in lines]
     moments = [t for t in moments if 0 <= t <= length]
     limit = max(75.0, length / 9)
+    for t, back, nearest in ((moments[0], 1, known[0]), (moments[-1], -1, known[-1])) if moments else ():
+        # (a cut shortly before the end or after the beginning)
+        away = min(abs(t - k) for k in known)
+        if away <= 40:
+            continue
+        tried = sum(1 for h in heard if abs(h + PIECE / 2 - t) <= 75)
+        if tried < 3:
+            ask += [x for x in (t - PIECE / 2 + back * d for d in (12, 42, 72)) if near(x) not in heard][:3 - tried]
+        elif away > limit:
+            ask.append((t + nearest) / 2 - PIECE / 2)
     if moments:
-        ends = [(moments[0], "begin"), (moments[-1], "end")]; known = sorted(t for t, _ in yes)
-        # a cut shortly before the end or after the beginning: the first and the last lines need their own proof
-        for t, where in ends:
-            if min(abs(t - k) for k in known) <= 40: continue
-            way = -1 if where == "end" else 1
-            tried = [h for h in heard if abs(h + PIECE / 2 - t) <= 75]
-            if len(tried) < 3: a.ask += [x for x in (t - PIECE / 2 + way * d for d in (12, 42, 72)) if near(x) not in heard][:3 - len(tried)]
-            elif min(abs(t - k) for k in known) > limit: a.ask.append((t + (known[-1] if where == "end" else known[0])) / 2 - PIECE / 2)
-        for k, k2 in zip(known, known[1:]):
-            if k2 - k > 2 * limit: a.ask.append((k + k2) / 2 - PIECE / 2)
-    # pieces full of words that say nothing for the shift they should have
+        ask += [(k + k2) / 2 - PIECE / 2 for k, k2 in zip(known, known[1:]) if k2 - k > 2 * limit]
+    # Pieces full of words that say nothing for the shift they should have
     for (w, ix), s in zip(parts, shifts):
         for i in ix:
-            if E[i][w] <= LEAST and P[i].weight >= 6 and sum(1 for x in lines if 0 <= x * speed + s - P[i].t0 < PIECE) >= 3:
-                a.ask += [P[i].t0 - PIECE, P[i].t0 + PIECE]; a.silent = getattr(a, "silent", 0) + 1
-    a.ask = [t for t in a.ask if all(abs(t - h) > 8 for h in heard) and -5 <= t <= length]
-    if not a.ask and speed == 1.0:
-        def put(x):                                      # a line's moment in the film
-            return min((x + s for s in shifts), key=lambda t: abs(t - inside(t) - x))
-        places = _no_lines(lines, speech, put, length) + _odd_places(cues, speech, inside, length)
-        for t in places if len(doubts) < DOUBTS else ():
+            if E[i][w] <= LEAST and P[i].weight >= 6 and \
+                    sum(1 for x in lines if 0 <= x * speed + s - P[i].t0 < PIECE) >= 3:
+                ask += [P[i].t0 - PIECE, P[i].t0 + PIECE]
+    ask = [t for t in ask if all(abs(t - h) > 8 for h in heard) and -5 <= t <= length]
+    if not ask and speed == 1.0 and len(doubts) < DOUBTS:
+        for t in _no_lines(lines, speech, put, length) + _odd_places(cues, speech, inside, length):
             if len(doubts) < DOUBTS and all(abs(near(t) - h) > 45 for h in [*heard, *doubts]):
-                doubts.append(near(t)); a.ask.append(t)
-    if a.ask: a.why = "a part nobody confirmed"; return a
+                doubts.append(near(t))
+                ask.append(t)
+    if ask:
+        return unsure("a part nobody confirmed", ask)
+
     if len(parts) == 1:
-        second = np.concatenate([E.sum(0)[:max(0, b - 16)], E.sum(0)[b + 17:]]).max()
-        if strength < 1.9 * second: a.why = "two places fit"; return a
-        a.verdict, a.shift, a.speed = "fits", shifts[0], speed; return a
-    begin = [-1e9]
-    for (t1, t2), s, s2 in zip(edges, shifts, shifts[1:]):
-        begin.append(_break(text, lines, P, t1, t2, s, s2))
-    a.verdict = "parts"; a.parts = list(zip(begin, shifts)); return a
+        total = E.sum(0)
+        if alone < 1.9 * np.concatenate([total[:max(0, b - 16)], total[b + 17:]]).max():
+            return unsure("two places fit")
+        return Answer("fits", shifts[0], speed, strength=strength)
+    begin = [_break(text, lines, P, t1, t2, s, s2) for (t1, t2), s, s2 in zip(edges, shifts, shifts[1:])]
+    return Answer("parts", parts=list(zip([-1e9, *begin], shifts)), strength=strength)
 
 
 # ── a film, its subtitles and Whisper ────────────────────────────────
