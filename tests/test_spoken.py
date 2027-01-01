@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("numpy")
-from spoken import Film, Stopped, check, said, tokens      # noqa: E402
+from spoken import Film, Stopped, check, first_talk, said, tokens      # noqa: E402
 from subtiming import RATE, Cue, Timing            # noqa: E402
 
 LENGTH = 1500
@@ -136,3 +136,21 @@ def test_it_can_be_stopped():
     f = film(2)
     with pytest.raises(Stopped):
         Film(FakeWhisper(f), FakeSound(), bytes(speech(f))).compare(lines(f), stop=lambda: True)
+
+
+def test_whisper_gets_a_piece_from_the_first_word_on():
+    quiet = np.zeros(60 * RATE, np.uint8)
+    assert first_talk(quiet, 0) == 0                                # nobody talks: all of it
+    quiet[12 * RATE:20 * RATE] = 1
+    quiet[3 * RATE:3 * RATE + 10] = 1                               # (a tenth of a second isn't talking)
+    assert first_talk(quiet, 0) == pytest.approx(11.6, abs=.3)
+    assert first_talk(quiet, 12) == 0                               # somebody talks right away
+
+
+def test_one_piece_with_wrong_times_is_no_other_cut():
+    """After a long silence Whisper once put the first words nine seconds too early."""
+    f = [x for x in film(5) if x[0] > 30]
+    right = hear(f)
+    a = check(lines(f), lambda t: [(w, x - (9 if t < 60 else 0)) for w, x in right(t)], LENGTH, speech(f),
+              lambda t: round(t / 30) * 30)
+    assert a.verdict == "fits" and a.shift == pytest.approx(0, abs=.4)

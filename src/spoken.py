@@ -135,6 +135,7 @@ class _Heard:
     """One piece: its time, its words, and for each speed what speaks for every shift."""
     def __init__(self, text, t0, words):
         self.t0, self.words, self.text, self.by_speed = t0, words, text, {}
+        self.doubted = False
 
     def evidence(self, speed):
         if speed not in self.by_speed:
@@ -195,6 +196,24 @@ def _first_choice(talk, length, n):
     return out
 
 
+def _rhythm(cues, speech, t1, t2, shift):
+    """How well the lines fall together with the talking between two moments of the film: -1 to 1."""
+    i, j = max(0, int(t1 * 10)), min(len(speech) // 10, int(t2 * 10))
+    if j - i < 100:
+        return 0.0
+    x = speech[i * 10:j * 10].reshape(-1, 10).mean(1)
+    best = -1.0
+    for step in range(-10, 11, 2):                       # a second earlier or later is fine
+        m = np.zeros(j - i, np.float32)
+        for c in cues:
+            a, b = int((c.start + shift) * 10) + step - i, int((c.end + shift) * 10) + step - i
+            if b > 0 and a < j - i:
+                m[max(0, a):b] = 1
+        if x.std() and m.std():
+            best = max(best, float(np.corrcoef(x, m)[0, 1]))
+    return best
+
+
 def _odd_places(cues, speech, place, length):
     """Where when people talk (known for the whole film) fits another shift much better than place(t),
     the shift found so far: [moment], the oddest first. Only a hint where to listen."""
@@ -236,8 +255,11 @@ def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
     listen(_first_choice(talk, length, FIRST))
     asked, doubts = set(), []
     while True:
-        P = [h for _, h in sorted(heard.items()) if len(h.words) >= 4]
-        answer = _judge(text, cues, lines, P, length, heard, near, speech, doubts)
+        while True:
+            P = [h for _, h in sorted(heard.items()) if len(h.words) >= 4 and not h.doubted]
+            answer = _judge(text, cues, lines, P, length, heard, near, speech, doubts)
+            if not getattr(answer, "again", False):
+                break                                 # (else: once more without the piece it doubts)
         answer.pieces = len(heard)
         if answer.verdict != "unsure" or len(heard) >= MOST: return answer
         want = [near(t) for t in getattr(answer, "ask", []) if near(t) not in heard and near(t) not in asked][:MORE]
@@ -273,7 +295,16 @@ def _judge(text, cues, lines, P, length, heard, near, speech, doubts):
         if len(yes) >= 2 and power >= .35: continue
         places = [x for i in yes or ix[:1] for d in (-1, 1, -2, 2) for x in [near(P[i].t0 + d * PIECE)] if 0 <= x <= length - 5 and x not in heard]
         if places: a.ask += places[:3]; a.why = "a part with too little behind it"
-        elif k in (0, len(parts) - 1) and power >= .20 and len(parts) > 1: continue
+        elif k in (0, len(parts) - 1) and power >= .20 and len(parts) > 1:
+            # One piece alone, where there is no room for two. Whisper can be wrong about when a word
+            # was said, so when people talk has to agree
+            other = SHIFT[parts[1 if k == 0 else k - 1][0]]
+            t = P[yes[0]].t0
+            if _rhythm(cues, speech, t - 5, t + PIECE + 5, SHIFT[w]) > _rhythm(cues, speech, t - 5, t + PIECE + 5, other) + .10:
+                continue
+            P[yes[0]].doubted = True
+            a.why = "times that can't be right"; a.again = True
+            return a
         else: a.why = "a part with too little behind it"; return a
     if a.ask: return a
     if len(parts) > 1 and speed != 1.0: a.why = "parts and another speed"; return a
@@ -336,6 +367,17 @@ class Opinion:
     spoken: str = ""                 # the language of the film, like "en"
 
 
+def first_talk(speech, t):
+    """After how many seconds of the piece at `t` somebody talks. Whisper wants to begin with a word: after a
+    long silence or music it puts the first ones seconds too early."""
+    x = np.asarray(speech[int(t * RATE):int((t + PIECE) * RATE)]) > 0
+    if len(x) < 2 * RATE:
+        return 0.0
+    often = np.convolve(x, np.ones(RATE // 2), "valid") > RATE // 4       # half of half a second
+    begin = (int(often.argmax()) / RATE if often.any() else 0.0) - .4
+    return begin if 1.0 < begin < PIECE - 5 else 0.0
+
+
 class Film:
     """What Whisper heard in one film so far: a second subtitle costs little."""
 
@@ -352,8 +394,9 @@ class Film:
 
     def _hear(self, t):
         if t not in self.heard:
-            words = self.transcriber.words(self.sound.piece(t), self.memory["language"])
-            self.heard[t] = said([(w, t + at) for w, at in words])
+            begin = t + first_talk(self.speech, t)
+            words = self.transcriber.words(self.sound.piece(begin, PIECE - begin + t), self.memory["language"])
+            self.heard[t] = said([(w, begin + at) for w, at in words])
         return self.heard[t]
 
     def find_language(self):
