@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.13.0
+
+- **Whisper is built in.** Test Subtitles, Test All Subtitles and the check after
+  downloads now compare the words that are spoken with the subtitles, not only when
+  people talk. New with it:
+  - Subtitles that belong to another film or episode are recognized.
+  - Subtitles made for another cut are fixed part by part.
+  - It works when the timing alone can't tell.
+- It runs on your own PC and sends nothing anywhere. It is part of the download, which
+  grows to about 130 MB. Settings → Subtitles turns it off.
+
 ## 1.12.0
 
 - **Automatic subtitles are free with your own OpenSubtitles account.** Sign in

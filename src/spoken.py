@@ -31,7 +31,8 @@ COUNT = int(2 * FAR / BIN) + 1    # shifts that are looked at
 SHIFT = np.arange(COUNT) * BIN - FAR
 NEAR = int(1.25 / BIN)            # the same shift, give or take
 AROUND = np.maximum(0, 1 - np.abs(np.arange(-6, 7)) * BIN / 1.5)        # a word is rarely heard at the exact moment
-FIRST, MORE, MOST = 9, 5, 26      # pieces: to begin with, then each time, and at most
+FIRST, MORE, MOST = 9, 5, 28      # pieces: to begin with, then each time, and at most
+DOUBTS = 5                        # so many odd places are looked into (see _odd_places)
 JUMP = .20                        # what another shift has to bring, to be believed
 LEAST = .09                       # a piece that says "here"
 
@@ -233,10 +234,10 @@ def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
             gap = lambda t: min([abs(t - h) for h in heard] + [length])
             listen([max(free, key=lambda t: (.15 + talk(t)) * min(gap(t), length / 8))])
     listen(_first_choice(talk, length, FIRST))
-    asked = set()
+    asked, doubts = set(), []
     while True:
         P = [h for _, h in sorted(heard.items()) if len(h.words) >= 4]
-        answer = _judge(text, cues, lines, P, length, heard, near, speech)
+        answer = _judge(text, cues, lines, P, length, heard, near, speech, doubts)
         answer.pieces = len(heard)
         if answer.verdict != "unsure" or len(heard) >= MOST: return answer
         want = [near(t) for t in getattr(answer, "ask", []) if near(t) not in heard and near(t) not in asked][:MORE]
@@ -245,7 +246,7 @@ def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
         if len(heard) == before: return answer
 
 
-def _judge(text, cues, lines, P, length, heard, near, speech):
+def _judge(text, cues, lines, P, length, heard, near, speech, doubts):
     a = Answer(); a.ask = []
     if len(P) < 4: a.why = "too little is said"; return a
     found = []
@@ -312,8 +313,9 @@ def _judge(text, cues, lines, P, length, heard, near, speech):
                 a.ask += [P[i].t0 - PIECE, P[i].t0 + PIECE]; a.silent = getattr(a, "silent", 0) + 1
     a.ask = [t for t in a.ask if all(abs(t - h) > 8 for h in heard) and -5 <= t <= length]
     if not a.ask and speed == 1.0:
-        odd = [t for t in _odd_places(cues, speech, inside, length) if near(t) not in heard]
-        a.ask = odd[:4]
+        for t in _odd_places(cues, speech, inside, length) if len(doubts) < DOUBTS else ():
+            if len(doubts) < DOUBTS and all(abs(near(t) - h) > 45 for h in [*heard, *doubts]):
+                doubts.append(near(t)); a.ask.append(t)
     if a.ask: a.why = "a part nobody confirmed"; return a
     if len(parts) == 1:
         second = np.concatenate([E.sum(0)[:max(0, b - 16)], E.sum(0)[b + 17:]]).max()

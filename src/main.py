@@ -1121,7 +1121,8 @@ class SettingsDialog(QDialog):
             "from AniDB and Anime-Lists, subtitles from OpenSubtitles.com, episode orders from TheTVDB "
             "(metadata provided by TheTVDB, thetvdb.com). With your own key, movie data from TMDB: "
             "this product uses the TMDB API but is not endorsed or certified by TMDB. The fonts of the "
-            "window styles are free fonts under the SIL Open Font License.")
+            "window styles are free fonts under the SIL Open Font License. Spoken words are recognized by "
+            "Whisper (OpenAI) with whisper.cpp, both under the MIT License.")
         credits.setWordWrap(True)
         credits.setStyleSheet(_hint_css("margin-top:8px"))
         gl.addWidget(credits)

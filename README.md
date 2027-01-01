@@ -87,17 +87,19 @@ It only looks: nothing is renamed, moved or deleted unless you click a button fo
 
 ## Test your subtitles
 
-Select a video and click **▶ Test Subtitles** (or double-click it in the file list; **Tools → Test Subtitles…** opens any video on your PC). It plays with its subtitles, and PathRenamer listens for where people talk and tells you whether they fit.
+Select a video and click **▶ Test Subtitles** (or double-click it in the file list; **Tools → Test Subtitles…** opens any video on your PC). It plays with its subtitles, and PathRenamer listens and tells you whether they fit. First it hears *when* people talk. Then Whisper, a speech recognition built into PathRenamer, compares *what* they say with the subtitles.
 
 1. **Too early or too late?** Click **Fix It**: all subtitles move together to where they fit. When PathRenamer isn't sure, it says so and changes nothing.
-2. Or move them all yourself, with the buttons (or the G and H keys) or by dragging them under the talking.
-3. Click **Save New Timing**. **Undo** in the main window puts the old timing back.
+2. **Made for another cut of the film?** Then different parts are off by different amounts. **Fix It** moves each part by itself.
+3. **From another film or episode?** PathRenamer tells you that other words are spoken, so you can look for other subtitles.
+4. Or move them all yourself, with the buttons (or the G and H keys) or by dragging them under the talking.
+5. Click **Save New Timing**. **Undo** in the main window puts the old timing back.
 
 **A whole season at once:** **Tools → Test All Subtitles…** checks every video in the list, or in a folder, and fixes all the ones that are off with one click.
 
 Subtitles PathRenamer downloads are checked too, and moved when they clearly don't fit (Settings → Subtitles turns this off).
 
-It's free, and nothing leaves your PC. It works with `.srt`, `.ass`, `.ssa`, `.vtt` and `.smi` files. Subtitles inside the video file can be watched, but not moved.
+It's free, and nothing leaves your PC: Whisper is part of the download and runs on your own processor, about half a minute per video. (It needs one with AVX2, which PCs have since about 2013; on older ones only the timing is checked.) It works with `.srt`, `.ass`, `.ssa`, `.vtt` and `.smi` files. Subtitles inside the video file can be watched, but not moved.
 
 ## Updates
 

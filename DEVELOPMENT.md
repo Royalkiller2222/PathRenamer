@@ -200,8 +200,8 @@ stands out; under `CLEAR` nothing is moved.
 
 The window starts listening when it opens and shows an answer as soon as
 `early_timing` is beyond doubt (often after 5 to 10 minutes of sound, read in
-seconds); the rest of the video then makes it exact. The subtitle always moves as
-a whole. `SubtitleChecker` does the same for many videos in a row: Test All
+seconds); the rest of the video then makes it exact. Then the words are compared, see
+below. `SubtitleChecker` does the same for many videos in a row: Test All
 Subtitles, and subtitles that were just downloaded.
 
 - The subtitle is drawn by Qt into the video (`QVideoSink.setSubtitleText`), so
@@ -223,6 +223,42 @@ Subtitles, and subtitles that were just downloaded.
   doesn't have them, so core.py must not import them.
 - The subtitle's old version is kept in `subtitle originals` in the settings
   folder for as long as the change is in the rename history.
+
+### How Whisper checks subtitles
+
+The rhythm of talking can't tell one episode from another, and it is sure of itself
+when a film was cut differently. So once the whole sound was read, `transcribe.py`
+writes down what is said in a few 30-second pieces ([whisper.cpp](https://github.com/ggml-org/whisper.cpp),
+model `base`, 57 MB), and `spoken.py` looks for the words in the subtitle.
+
+- `check()` begins with 9 pieces where most is said. Each piece votes for the shifts at
+  which its words are in the subtitle; rare words count more. What a piece finds by
+  chance is taken off first.
+- `_path` follows the best shift through the film. Another shift has to bring enough to be
+  believed: that's how other cuts are found.
+- It isn't sure before the first lines, the last lines and everything in between were
+  confirmed by something it heard, and it listens in more places until they are (28 at most).
+  Where the rhythm doesn't fit the shift (`_odd_places`), it listens as well.
+- The words say which line is spoken; `exact()` then uses the rhythm to get it right to a
+  few hundredths of a second.
+- Subtitles in another language than the film are not judged by their words.
+
+Measured with the `base` model on recordings that weren't used to develop it: 16 meetings
+of 20 minutes from the [AMI corpus](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0, text written by people),
+mixed with a film's music and noises; the subtitles were shortened and changed like real
+ones. Always four recordings have the same people and the same topic, like episodes.
+
+| Subtitles | | Right | Not sure | Sure but false |
+|---|---|---|---|---|
+| the right ones, moved or at another speed | 48 | 48 | 0 | 0 |
+| of another "episode" | 48 | 48 | 0 | 0 |
+| of something else | 80 | 80 | 0 | 0 |
+| for another cut (1 to 3 cuts) | 64 | 51 | 12 | 1 (5 lines 1.4 seconds off) |
+
+To run it from source: `python src/get_model.py` once. The release build puts the model
+next to `PathRenamer.exe` (installer) or inside it (portable). Without the model, or on a
+processor without AVX2, only the rhythm is compared. `whisper_lang_auto_detect` must not be
+used: it doesn't let go of Python, and the window stands still.
 
 ### The matching benchmark
 
@@ -334,4 +370,4 @@ Actions**. The site is then at https://royalkiller2222.github.io/PathRenamer/.
 
 ## License
 
-GPL-3.0 (see `LICENSE`). PyQt6 is itself GPL-3.0 (or a paid Riverbank license), so any build that ships PyQt6 must stay GPL-compatible. guessit (LGPL-3.0), rapidfuzz (MIT), requests (Apache-2.0), numpy (BSD), webrtcvad (MIT) and the FFmpeg inside Qt Multimedia (LGPL-2.1) are compatible. Moving to a closed license would mean buying a PyQt6 commercial license or switching to PySide6 (LGPL).
+GPL-3.0 (see `LICENSE`). PyQt6 is itself GPL-3.0 (or a paid Riverbank license), so any build that ships PyQt6 must stay GPL-compatible. guessit (LGPL-3.0), rapidfuzz (MIT), requests (Apache-2.0), numpy (BSD), webrtcvad (MIT), Whisper, whisper.cpp and pywhispercpp (MIT, see `src/model/LICENSES.txt`) and the FFmpeg inside Qt Multimedia (LGPL-2.1) are compatible. Moving to a closed license would mean buying a PyQt6 commercial license or switching to PySide6 (LGPL).
