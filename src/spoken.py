@@ -161,6 +161,26 @@ def _path(E):
     return float(score.max()), way[::-1]
 
 
+def _small_steps(P, E, speed, w, ix):
+    """[(shift, pieces)]: a part, split where its shift changes by only a second or two. _path can't see
+    that: to it, such shifts are the same."""
+    lo, hi = max(0, w - 12), min(COUNT, w + 13)
+    yes = [i for i in ix if E[i][max(0, w - 4):w + 5].max() > LEAST]
+    at = [SHIFT[lo + int(P[i].evidence(speed)[0][lo:hi].argmax())] for i in yes]
+    best = None
+    for k in range(2, len(yes) - 1):
+        a, b = np.median(at[:k]), np.median(at[k:])
+        spread = np.median(np.abs(np.array(at[:k] + at[k:]) - np.array([a] * k + [b] * (len(at) - k))))
+        if abs(a - b) >= max(1.0, 3 * spread) and (best is None or abs(a - b) - spread > best[0]):
+            best = abs(a - b) - spread, k, a, b
+    if best is None:
+        return [[w, ix]]
+    _, k, a, b = best
+    bins = [int(round((x + FAR) / BIN)) for x in (a, b)]
+    return [half for v, part in zip(bins, ([i for i in ix if i < yes[k]], [i for i in ix if i >= yes[k]]))
+            for half in _small_steps(P, E, speed, v, part)]
+
+
 def _fine(pieces, speed, b):
     """The exact shift near b, from the pieces that speak for it."""
     lo, hi = max(0, b - NEAR), min(COUNT, b + NEAR + 1)
@@ -227,9 +247,30 @@ def _odd_places(cues, speech, place, length):
         if a.std() < .05 or i < 0 or i + W + 2 * R > len(m): continue
         b = m[i:i + W + 2 * R]; cs = np.concatenate([[0], np.cumsum(b)]); mean = (cs[W:] - cs[:-W]) / W
         fit = np.correlate(b, a, "valid") / (np.sqrt((a ** 2).sum()) * np.sqrt(np.maximum(mean * (1 - mean) * W, 4)))
-        here = fit[R - 12:R + 13].max(); other = max(fit[:R - 30].max(), fit[R + 31:].max())
-        if here < .30 and other > here + .15: out.append((other - here, t / 10 + 30))
+        here = fit[R - 8:R + 9].max(); other = max(fit[:R - 30].max(), fit[R + 31:].max())
+        close = max(fit[R - 80:R - 11].max(), fit[R + 12:R + 81].max())          # a small step, one to eight seconds
+        if here < .30 and other > here + .15 or close > max(.35, here + .15):
+            out.append((max(other, close + .1) - here, t / 10 + 30))
     return [t for _, t in sorted(out, reverse=True)]
+
+
+def _no_lines(lines, speech, place, length, speed=1.0):
+    """Where people talk, but the subtitle has nothing with the shift found so far: [moment], the first and the
+    last stretch of the film first. A whole part may be somewhere else."""
+    have = np.zeros(int(length) + 2, bool)
+    for x in lines:
+        t = int(place(x))
+        if -5 <= t <= length:
+            have[max(0, t - 6):t + 9] = True
+    talk = speech[:len(speech) // RATE * RATE].reshape(-1, RATE).mean(1)
+    first, last = (int(np.flatnonzero(have)[0]), int(np.flatnonzero(have)[-1])) if have.any() else (0, 0)
+    out = []
+    for t in range(0, max(1, len(talk) - 20), 10):
+        here = ~have[t:t + 30][:len(talk[t:t + 30])]
+        much = float(talk[t:t + 30][here].sum())
+        if here.sum() >= 18 and much >= 7:
+            out.append((not (t + 30 <= first + 12 or t >= last - 12), -much, t))
+    return [float(t) for _, _, t in sorted(out)]
 
 
 def check(cues, hear, length, speech, near=lambda t: t, stop=lambda: False):
@@ -290,6 +331,8 @@ def _judge(text, cues, lines, P, length, heard, near, speech, doubts):
     for i, w in enumerate(way):
         if parts and abs(w - parts[-1][0]) <= 1: parts[-1][1].append(i)
         else: parts.append([w, [i]])
+    if speed == 1.0:
+        parts = [half for part in parts for half in _small_steps(P, E, speed, *part)]
     for k, (w, ix) in enumerate(parts):
         yes = [i for i in ix if E[i][w] > LEAST]; power = sum(E[i][w] for i in yes)
         if len(yes) >= 2 and power >= .35: continue
@@ -344,7 +387,10 @@ def _judge(text, cues, lines, P, length, heard, near, speech, doubts):
                 a.ask += [P[i].t0 - PIECE, P[i].t0 + PIECE]; a.silent = getattr(a, "silent", 0) + 1
     a.ask = [t for t in a.ask if all(abs(t - h) > 8 for h in heard) and -5 <= t <= length]
     if not a.ask and speed == 1.0:
-        for t in _odd_places(cues, speech, inside, length) if len(doubts) < DOUBTS else ():
+        def put(x):                                      # a line's moment in the film
+            return min((x + s for s in shifts), key=lambda t: abs(t - inside(t) - x))
+        places = _no_lines(lines, speech, put, length) + _odd_places(cues, speech, inside, length)
+        for t in places if len(doubts) < DOUBTS else ():
             if len(doubts) < DOUBTS and all(abs(near(t) - h) > 45 for h in [*heard, *doubts]):
                 doubts.append(near(t)); a.ask.append(t)
     if a.ask: a.why = "a part nobody confirmed"; return a
@@ -426,24 +472,79 @@ class Film:
             tell(count[0])
             return self._hear(t)
         answer = check(cues, hear, self.sound.seconds, self.speech, self._near, stop)
-        if answer.verdict == "fits":
-            return Opinion("fits", self._exact(cues, answer.shift, answer.speed), spoken)
-        if answer.verdict == "parts":
-            parts, speech = [], bytes(self.speech)
-            for (begin, shift), (end, _) in zip(answer.parts, answer.parts[1:] + [(math.inf, 0)]):
-                lines = [c for c in cues if begin <= c.start < end]
-                parts.append((begin, round(exact(speech, lines, shift), 2)))
-            return Opinion("parts", Timing(0.0, 1.0, CLEAR, tuple(parts)), spoken)
-        return Opinion(answer.verdict, None, spoken)
+        timing = timing_of(answer, cues, self.speech)
+        verdict = answer.verdict if timing is None else "parts" if timing.parts else "fits"
+        return Opinion(verdict, timing, spoken)
 
-    def _exact(self, cues, shift, speed):
-        """The words know which line it is, when people talk tells it to a hundredth."""
-        speech = bytes(self.speech)
-        whole = find_timing(speech, cues)
-        if whole and whole.sure and all(abs(c.start * whole.speed + whole.shift - c.start * speed - shift) < 1.5
-                                        for c in (cues[0], cues[-1])):
-            return whole
-        return Timing(round(exact(speech, cues, shift, speed), 2), speed, CLEAR)
+
+STEPS = np.arange(-80, 81) / 10   # seconds around the shift the words found
+ANOTHER = 5.0                     # what one more part has to bring (see _divide)
+
+
+def _divide(cues, speech, timing):
+    """[(line, shift)], in order: the same timing, divided further where small steps were missed.
+
+    The words were heard in a few places only, but whether people talk while a line is shown is known for
+    all of them. Every line says how well it likes each of STEPS; the best path through all lines wins,
+    and each change of the step costs ANOTHER. On right subtitles this never found a step (measured)."""
+    talk = np.concatenate([[0], np.cumsum(np.asarray(speech) > 0)]).astype(np.float32)
+    size = len(talk) - 1
+
+    def at(seconds):
+        return talk[np.clip((seconds * RATE).astype(int), 0, size)]
+    likes = []
+    for c in cues:
+        start, length = c.start + timing.off_at(c.start) + STEPS, max(.6, min(6.0, c.end - c.start))
+        inside = (at(start + length) - at(start)) / (length * RATE)
+        around = (at(start - .05) - at(start - .65) + at(start + length + .65) - at(start + length + .05)) / (1.2 * RATE)
+        like = inside - .6 * around
+        like[(start < 0) | (start + length > size / RATE)] = like.min()
+        likes.append(like - like.mean())
+    best, back = likes[0].copy(), []
+    for like in likes[1:]:
+        top = int(best.argmax())
+        stay = best >= best[top] - ANOTHER
+        back.append(np.where(stay, np.arange(len(STEPS)), top))
+        best = np.where(stay, best, best[top] - ANOTHER) + like
+    step = int(best.argmax())
+    way = [step]
+    for before in reversed(back):
+        step = int(before[step])
+        way.append(step)
+    return [(c, timing.shift_at(c.start) + float(STEPS[w])) for c, w in zip(cues, reversed(way))]
+
+
+def timing_of(answer, cues, speech):
+    """The words know which line is spoken, when people talk tells it to a hundredth of a second: the Timing
+    for an Answer, or None."""
+    if answer.verdict not in ("fits", "parts"):
+        return None
+    sound, cues = bytes(speech), sorted(cues, key=lambda c: c.start)
+    if answer.verdict == "fits":
+        timing = Timing(round(exact(sound, cues, answer.shift, answer.speed), 2), answer.speed, CLEAR)
+        whole = find_timing(sound, cues)
+        if whole and whole.sure and all(abs(c.start * whole.speed + whole.shift - c.start * answer.speed
+                                            - answer.shift) < 1.5 for c in (cues[0], cues[-1])):
+            timing = whole
+        if timing.speed != 1.0:
+            return timing
+    else:
+        ends = [*(begin for begin, _ in answer.parts[1:]), math.inf]
+        timing = Timing(0.0, 1.0, CLEAR, tuple(
+            (float(begin), float(round(exact(sound, [c for c in cues if begin <= c.start < end], shift), 2)))
+            for (begin, shift), end in zip(answer.parts, ends)))
+    parts = []                                       # [lines, shift]
+    for c, shift in _divide(cues, speech, timing):
+        if parts and abs(shift - parts[-1][1]) <= .5:
+            parts[-1][0].append(c)
+        else:
+            parts.append([[c], shift])
+    if len(parts) == 1:
+        return Timing(timing.shift_at(cues[0].start) if abs(parts[0][1] - timing.shift_at(cues[0].start)) <= .5
+                      else round(parts[0][1], 2), 1.0, max(CLEAR, timing.clear))
+    return Timing(0.0, 1.0, CLEAR, tuple(
+        (-1e9 if i == 0 else lines[0].start - .01, float(round(exact(sound, lines, shift, near=2.0), 2)))
+        for i, (lines, shift) in enumerate(parts)))
 
 
 # Whisper mixes these up, and their words are close enough to compare

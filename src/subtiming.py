@@ -340,7 +340,8 @@ def find_timing(speech, cues, furthest=FURTHEST) -> Optional[Timing]:
         speed, fit = found[0]                        # no real reason to change the speed
     best = int(fit.argmax())
     others = np.concatenate([fit[:max(0, best - 3 * RATE)], fit[best + 3 * RATE + 1:]])
-    return Timing((best - reach) / RATE, speed, float(fit[best] - others.max()) / noise)
+    next_best = others.max() if len(others) else fit.min()           # (none when only a few seconds are searched)
+    return Timing((best - reach) / RATE, speed, float(fit[best] - next_best) / noise)
 
 
 def exact(speech, cues, shift, speed=1.0, near=3.0):
