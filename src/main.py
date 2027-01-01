@@ -5230,6 +5230,11 @@ def self_test():
     try:
         import checkup, library, player                     # noqa: F401
         import numpy, sqlite3, webrtcvad                    # noqa: F401
+        import transcribe
+        if transcribe.processor_can():
+            whisper = transcribe.Transcriber()
+            whisper.words(numpy.zeros(5 * transcribe.RATE, numpy.float32))
+            whisper.close()
         return 0
     except Exception as e:
         log.critical(f"Something is missing in this copy: {e!r}")

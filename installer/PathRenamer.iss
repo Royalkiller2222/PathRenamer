@@ -35,7 +35,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\dist\PathRenamer.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\installed\PathRenamer.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\installed\model\*"; DestDir: "{app}\model"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\PathRenamer"; Filename: "{app}\PathRenamer.exe"

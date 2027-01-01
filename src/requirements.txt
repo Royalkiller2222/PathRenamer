@@ -4,3 +4,4 @@ guessit>=3.7.0
 rapidfuzz>=3.0.0
 numpy>=2.1.0
 webrtcvad-wheels>=2.0.14
+pywhispercpp>=1.5.0
