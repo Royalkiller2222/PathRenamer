@@ -5232,7 +5232,8 @@ def self_test():
         import checkup, library, player                     # noqa: F401
         import numpy, sqlite3, webrtcvad                    # noqa: F401
         import transcribe
-        if transcribe.processor_can():
+        # (run from source, the model may not be there: get_model.py)
+        if transcribe.processor_can() and (getattr(sys, "frozen", False) or transcribe.model_path()):
             whisper = transcribe.Transcriber()
             whisper.words(numpy.zeros(5 * transcribe.RATE, numpy.float32))
             whisper.close()
